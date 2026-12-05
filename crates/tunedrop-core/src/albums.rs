@@ -11,6 +11,8 @@ use crate::probe::Probed;
 pub struct Album {
     /// Stable id: the index of the first track.
     pub id: usize,
+    /// Stable across tag edits and re-grouping: folder plus original album tag.
+    pub key: String,
     pub title: String,
     /// Album artist, the one track artist, or `None` for mixed artists.
     pub artist: Option<String>,
@@ -33,7 +35,8 @@ pub fn group(tracks: &[Probed]) -> Vec<Album> {
     }
     let mut albums: Vec<Album> = groups
         .into_iter()
-        .map(|((folder, _), mut idx)| {
+        .map(|((folder, album_tag), mut idx)| {
+            let key = format!("{}|{}", folder.display(), album_tag);
             idx.sort_by(|&a, &b| {
                 let (ta, tb) = (&tracks[a].tags, &tracks[b].tags);
                 (ta.disc.unwrap_or(1), ta.track.unwrap_or(u32::MAX), &tracks[a].path).cmp(&(
@@ -48,7 +51,7 @@ pub fn group(tracks: &[Probed]) -> Vec<Album> {
                 let a = first.artist.clone()?;
                 idx.iter().all(|&i| tracks[i].tags.artist.as_deref() == Some(a.as_str())).then_some(a)
             });
-            Album { id: *idx.iter().min().unwrap(), title, artist, folder, tracks: idx }
+            Album { id: *idx.iter().min().unwrap(), key, title, artist, folder, tracks: idx }
         })
         .collect();
     albums.sort_by(|a, b| (&a.folder, a.id).cmp(&(&b.folder, b.id)));

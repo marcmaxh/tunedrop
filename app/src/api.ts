@@ -31,8 +31,11 @@ export type Track = {
   quality: Message
   file: string
 }
+export type LookupState = 'none' | 'searching' | 'found' | 'no_match' | 'failed'
 export type Album = {
   id: number
+  key: string
+  lookup: { state: LookupState; needs_review: boolean; reviewed: boolean }
   title: string
   artist: string | null
   year: number | null
@@ -90,6 +93,48 @@ export type Summary = {
   itunes: { running: boolean; added: number; not_added: string[]; pending: number } | null
 }
 
+export type Field =
+  | 'title' | 'artist' | 'album' | 'album_artist' | 'track' | 'track_total'
+  | 'disc' | 'disc_total' | 'year' | 'genre' | 'compilation'
+export type TagSet = {
+  title: string | null
+  artist: string | null
+  album: string | null
+  album_artist: string | null
+  track: number | null
+  track_total: number | null
+  disc: number | null
+  disc_total: number | null
+  year: number | null
+  genre: string | null
+  compilation: boolean
+}
+export type FieldRow = { field: Field; current: string | null; proposed: string | null; preselected: boolean }
+export type Edition = {
+  id: string
+  title: string
+  artist: string | null
+  year: number | null
+  date: string | null
+  country: string | null
+  format: string
+  label: string | null
+  tracks: number
+  score: number
+}
+export type Review = {
+  key: string
+  title: string
+  editions: Edition[]
+  selected: string | null
+  album_rows: FieldRow[]
+  album_current: [Field, string | null][]
+  tracks: { id: number; file: string; current: TagSet; rows: FieldRow[] }[]
+  cover_current: string | null
+  cover_proposed: boolean
+  lookup: LookupState
+}
+
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -117,6 +162,21 @@ export const api = {
   saveReport: (path: string) => call<void>('save_report', { path }),
   setAddToItunes: (profileId: string, on: boolean) => call<AppInfo>('set_add_to_itunes', { profileId, on }),
   chooseItunesFolder: (path: string, force: boolean) => call<AppInfo>('choose_itunes_folder', { path, force }),
+  review: (key: string, edition: string | null) => call<Review>('review', { key, edition }),
+  applyReview: (key: string, tracks: { id: number; tags: TagSet }[], coverFrom: string | null) =>
+    call<Music>('apply_review', { key, tracks, coverFrom }),
+  skipReview: (key: string) => call<Music>('skip_review', { key }),
+  releaseCover: (id: string) => call<string | null>('release_cover', { id }),
+}
+
+/** Fired when an album lookup finishes (or details were applied). */
+export async function onMetadata(handler: () => void): Promise<() => void> {
+  if (!inTauri) {
+    ;(window as any).__mockMetadata = handler
+    return () => {}
+  }
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen('metadata', () => handler())
 }
 
 /** Fired when converting is done and Tunedrop waits for iTunes to take the songs. */

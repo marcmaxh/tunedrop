@@ -83,7 +83,7 @@ pub async fn app_info(state: State<'_>) -> CmdResult<AppInfo> {
 }
 
 #[tauri::command]
-pub async fn add_paths(state: State<'_>, paths: Vec<PathBuf>) -> CmdResult<view::MusicView> {
+pub async fn add_paths(app: AppHandle, state: State<'_>, paths: Vec<PathBuf>) -> CmdResult<view::MusicView> {
     let tools = tools(&state)?;
     tracing::info!(count = paths.len(), "adding paths");
     let report = batch::probe_all(&tools, &paths, batch::default_parallelism() + 1, &CancellationToken::new()).await;
@@ -101,6 +101,7 @@ pub async fn add_paths(state: State<'_>, paths: Vec<PathBuf>) -> CmdResult<view:
             inner.problems.push((path, err.message, err.detail));
         }
     }
+    crate::lookup::start_lookups(&app, tauri::State::inner(&state).clone(), &mut inner);
     Ok(view::music(&inner))
 }
 
@@ -119,6 +120,10 @@ pub async fn clear(state: State<'_>) -> CmdResult<view::MusicView> {
     inner.tracks.clear();
     inner.problems.clear();
     inner.covers.clear();
+    inner.edits.clear();
+    inner.lookups.clear();
+    inner.album_covers.clear();
+    inner.reviewed.clear();
     Ok(view::music(&inner))
 }
 
@@ -190,7 +195,7 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
     let inner = state.inner.lock().await;
     let profile = find_profile(&inner, &profile_id)?;
     let dest = destination(&state, &inner, &profile);
-    let jobs = batch::plan(inner.tracks.clone(), &profile.target, &dest.root, dest.layout);
+    let jobs = batch::plan(inner.effective_tracks(), &profile.target, &dest.root, dest.layout);
     let mut notes: Vec<Message> = Vec::new();
     for j in &jobs {
         for n in &j.decision.notes {
@@ -243,7 +248,9 @@ pub async fn convert(
         }
         inner.running = Some(cancel.clone());
         tracing::info!(profile = %profile.name, destination = %dest.root.display(), tracks = inner.tracks.len(), "convert");
-        (batch::plan(inner.tracks.clone(), &profile.target, &dest.root, dest.layout), dest)
+        let mut jobs = batch::plan(inner.effective_tracks(), &profile.target, &dest.root, dest.layout);
+        crate::lookup::attach_covers(&inner, &mut jobs);
+        (jobs, dest)
     };
     let root = dest.root.clone();
     if let Err(e) = std::fs::create_dir_all(&root) {

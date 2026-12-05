@@ -33,6 +33,9 @@ pub struct Job {
     pub final_path: PathBuf,
     /// A file already exists at `final_path`.
     pub conflict: bool,
+    /// Cover picked on the review screen (raw image bytes); replaces the file's own.
+    #[serde(skip)]
+    pub cover: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 /// What to do when a finished song's name is already taken. The UI asks the
@@ -177,7 +180,7 @@ pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path, layout: Layo
             }
             used.insert(final_path.clone());
             let conflict = final_path.exists();
-            Job { id, source, decision, cut: None, tags, final_path, conflict }
+            Job { id, source, decision, cut: None, tags, final_path, conflict, cover: None }
         })
         .collect()
 }
@@ -280,7 +283,13 @@ async fn run_job(
     }
 
     let mut notes = job.decision.notes.clone();
-    let cover = find_cover(tools, &job.source, cancel, &mut notes).await?;
+    let cover = match &job.cover {
+        Some(bytes) => match Cover::prepare(bytes) {
+            Ok(c) => Some(c),
+            Err(_) => find_cover(tools, &job.source, cancel, &mut notes).await?,
+        },
+        None => find_cover(tools, &job.source, cancel, &mut notes).await?,
+    };
     let tmp = staging.file(job.id, ext);
     let duration = expected_duration(job);
 

@@ -1,6 +1,6 @@
 // Stand-in backend for running the UI in a normal browser (development,
 // screenshots). Never used inside the real app.
-import type { AppInfo, Music, Preview, Profile, Summary } from './api'
+import type { AppInfo, Music, Preview, Profile, Review, Summary } from './api'
 
 const builtIns: Profile[] = [
   { id: 'mp3-best', name: 'MP3 best (320)', built_in: true, is_default: true, destination: { type: 'itunes' },
@@ -23,13 +23,13 @@ const sample: Music = {
   problems: [{ file: 'scan.flac', path: '/music/scan.flac', message: { key: 'error.probe_failed' } }],
   albums: [
     {
-      id: 0, title: 'Kind of Blue', artist: 'Miles Davis', year: 1959, folder: '/music/Kind of Blue', quality: cd, missing_tags: false,
+      id: 0, key: 'kob', lookup: { state: 'none', needs_review: false, reviewed: false }, title: 'Kind of Blue', artist: 'Miles Davis', year: 1959, folder: '/music/Kind of Blue', quality: cd, missing_tags: false,
       tracks: ['So What', 'Freddie Freeloader', 'Blue in Green', 'All Blues', 'Flamenco Sketches'].map((title, i) => ({
         id: i, title, artist: 'Miles Davis', number: i + 1, disc: 1, duration: [562, 586, 337, 693, 566][i], quality: cd, file: `0${i + 1}.flac`,
       })),
     },
     {
-      id: 5, title: 'Live at the Concertgebouw', artist: null, year: null, folder: '/music/Live', quality: { key: 'quality.hires' }, missing_tags: true,
+      id: 5, key: 'live', lookup: { state: 'found', needs_review: true, reviewed: false }, title: 'Live at the Concertgebouw', artist: null, year: null, folder: '/music/Live', quality: { key: 'quality.hires' }, missing_tags: true,
       tracks: [
         { id: 5, title: 'Track 1', artist: null, number: null, disc: null, duration: 1312, quality: { key: 'quality.hires' }, file: 'Track 1.dsf' },
         { id: 6, title: 'Track 2', artist: null, number: null, disc: null, duration: 1504, quality: { key: 'quality.hires' }, file: 'Track 2.dsf' },
@@ -101,10 +101,51 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
     case 'set_add_to_itunes':
       itunesOn = args.on as boolean
       return info()
+    case 'review':
+      return reviewSample
+    case 'release_cover':
+      return 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#6d2e46"/><text x="120" y="130" font-size="22" fill="#fff" text-anchor="middle" font-family="sans-serif">Live 1975</text></svg>')
+    case 'apply_review':
+    case 'skip_review':
+      current = { ...current, albums: current.albums.map((a) => (a.key === args.key ? { ...a, lookup: { ...a.lookup, needs_review: false, reviewed: true } } : a)) }
+      return current
     case 'set_default_profile':
       profiles = profiles.map((p) => ({ ...p, is_default: p.id === args.id }))
       return info()
     default:
       return info()
   }
+}
+
+const empty = { title: null, artist: null, album: null, album_artist: null, track: null, track_total: null, disc: null, disc_total: null, year: null, genre: null, compilation: false }
+const reviewSample: Review = {
+  key: 'live',
+  title: 'Live at the Concertgebouw',
+  editions: [
+    { id: 'e1', title: 'Live at the Concertgebouw', artist: 'Keith Jarrett', year: 1975, date: '1975-11-01', country: 'NL', format: '2×Vinyl', label: 'ECM', tracks: 2, score: 92 },
+    { id: 'e2', title: 'Live at the Concertgebouw', artist: 'Keith Jarrett', year: 1975, date: '2008-03-14', country: 'DE', format: 'SACD', label: 'ECM', tracks: 2, score: 85 },
+  ],
+  selected: 'e1',
+  album_rows: [
+    { field: 'album', current: null, proposed: 'Live at the Concertgebouw', preselected: true },
+    { field: 'album_artist', current: null, proposed: 'Keith Jarrett', preselected: true },
+    { field: 'year', current: null, proposed: '1975', preselected: true },
+    { field: 'genre', current: null, proposed: 'Jazz', preselected: true },
+  ],
+  album_current: [['album', null], ['album_artist', null], ['year', null], ['genre', null], ['compilation', null]],
+  tracks: [
+    { id: 5, file: 'Track 1.dsf', current: { ...empty, title: 'Track 1' }, rows: [
+      { field: 'track', current: null, proposed: '1', preselected: true },
+      { field: 'title', current: 'Track 1', proposed: 'Part I', preselected: false },
+      { field: 'artist', current: null, proposed: 'Keith Jarrett', preselected: true },
+    ] },
+    { id: 6, file: 'Track 2.dsf', current: { ...empty, title: 'Track 2' }, rows: [
+      { field: 'track', current: null, proposed: '2', preselected: true },
+      { field: 'title', current: 'Track 2', proposed: 'Part II', preselected: false },
+      { field: 'artist', current: null, proposed: 'Keith Jarrett', preselected: true },
+    ] },
+  ],
+  cover_current: null,
+  cover_proposed: true,
+  lookup: 'found',
 }

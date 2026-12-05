@@ -52,3 +52,14 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] Sync to iPhone: covers and album grouping correct on the phone.
 - [ ] With iTunes closed: songs appear next time iTunes opens.
 - [ ] A gapless/continuous album plays without gaps or clicks in iTunes.
+
+## Album details (milestone 4)
+
+- [ ] Drop an album with incomplete tags: "Looking up album details…", then "Missing details found online. [Check details]".
+- [ ] Convert opens "Check the album details" first; **Accept all missing** converts with the gaps filled.
+- [ ] Existing values are never changed unless ticked; a filled field can't be emptied.
+- [ ] Choosing another edition updates the suggestions and the cover.
+- [ ] "Keep what I have" converts with the original tags and doesn't ask again for that album.
+- [ ] Without internet: no lookup message gets in the way; "Edit details" still lets him type tags.
+- [ ] A complete, tagged album with a cover triggers no lookup and no question.
+- [ ] Album grouping and covers look right in iTunes and on the iPhone after accepting suggestions.

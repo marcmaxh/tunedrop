@@ -9,6 +9,8 @@ pub mod error;
 pub mod ffmpeg;
 pub mod itunes;
 pub mod message;
+pub mod metadata;
+pub mod musicbrainz;
 pub mod paths;
 pub mod probe;
 pub mod profile;

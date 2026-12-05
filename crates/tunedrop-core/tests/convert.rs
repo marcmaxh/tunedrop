@@ -517,3 +517,46 @@ async fn itunes_delivery_is_flat_and_complete() {
     assert_eq!(s.added, vec![delivered[0].clone()]);
     assert_eq!(s.not_added, vec![delivered[1].clone()]);
 }
+
+/// Details chosen on the review screen (tags and a downloaded cover) are what
+/// gets written, while the source file stays untouched.
+#[tokio::test(flavor = "multi_thread")]
+async fn reviewed_tags_and_cover_are_written() {
+    use tunedrop_core::metadata;
+    let d = tmp();
+    let src = d.path().join("t.flac");
+    tone(&src, 44_100, 1.0, 2, &["-c:a", "flac", "-metadata", "title=Track 1"]);
+    let before = std::fs::read(&src).unwrap();
+    let png = d.path().join("c.png");
+    gen_cover(&png, 1400);
+    let tools = tools();
+    let cancel = CancellationToken::new();
+    let mut report = batch::probe_all(&tools, std::slice::from_ref(&src), 1, &cancel).await;
+    // As if the user pressed "Accept all missing" for a MusicBrainz match.
+    let suggested = tunedrop_core::tags::TagSet {
+        title: Some("Part I".into()),
+        album: Some("Live".into()),
+        album_artist: Some("Keith Jarrett".into()),
+        artist: Some("Keith Jarrett".into()),
+        track: Some(1),
+        track_total: Some(2),
+        year: Some(1975),
+        ..Default::default()
+    };
+    let chosen = metadata::accept_missing(&report.probed[0].tags, &suggested);
+    report.probed[0].tags = metadata::finalize(&report.probed[0].tags, &chosen);
+    let out = d.path().join("out");
+    let mut jobs = batch::plan(report.probed, &target("mp3-320"), &out, batch::Layout::Library);
+    jobs[0].cover = Some(Arc::new(std::fs::read(&png).unwrap()));
+    let opts = RunOptions { parallel: 1, on_conflict: OnConflict::Skip, staging_parent: out.clone() };
+    let results = batch::run(&tools, jobs, opts, cancel, Arc::new(|_: Event| {})).await;
+    let Outcome::Done { path, .. } = &results[0].1 else { panic!("{:?}", results[0].1) };
+    assert_eq!(path, &out.join("Keith Jarrett/Live/01 Track 1.mp3"), "existing title kept");
+    let c = Checked::of(path);
+    assert_eq!(c.tag("title").as_deref(), Some("Track 1"));
+    assert_eq!(c.tag("album").as_deref(), Some("Live"));
+    assert_eq!(c.tag("track").as_deref(), Some("1/2"));
+    assert_eq!(c.tag("date").as_deref(), Some("1975"));
+    assert_eq!(c.cover(), Some((1000, 1000)));
+    assert_eq!(std::fs::read(&src).unwrap(), before);
+}

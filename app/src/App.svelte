@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, confirmDialog, onConvertEvent, onDrop, onItunesWait, pickFiles, pickFolder, pickReportPath, type AppInfo, type Music, type Preview, type Summary, type OnConflict, type ConvertEvent } from './api'
+  import { api, confirmDialog, onConvertEvent, onDrop, onItunesWait, onMetadata, pickFiles, pickFolder, pickReportPath, type AppInfo, type Music, type Preview, type Summary, type OnConflict, type ConvertEvent } from './api'
   import { t, tm, type Message } from './i18n'
   import DropZone from './lib/DropZone.svelte'
   import AlbumCard from './lib/AlbumCard.svelte'
@@ -9,8 +9,9 @@
   import Result from './lib/Result.svelte'
   import Advanced from './lib/Advanced.svelte'
   import UpdateBanner from './lib/UpdateBanner.svelte'
+  import Review from './lib/Review.svelte'
 
-  type Stage = 'music' | 'converting' | 'done'
+  type Stage = 'music' | 'waiting' | 'converting' | 'done'
 
   let info = $state<AppInfo | null>(null)
   let music = $state<Music>({ albums: [], problems: [], track_count: 0 })
@@ -22,6 +23,11 @@
   let error = $state<Message | null>(null)
   let notice = $state<string | null>(null)
   let showAdvanced = $state(false)
+  // Review screen: one album at a time; `queue` holds the rest before converting.
+  let reviewing = $state<string | null>(null)
+  let reviewQueue = $state<string[]>([])
+  let reviewTotal = $state(0)
+  let pendingConvert = $state<OnConflict | null>(null)
 
   // Conversion progress
   let fractions = $state<Record<number, number>>({})
@@ -95,7 +101,61 @@
     }
   }
 
+  async function refreshMusic() {
+    const i = await api.appInfo()
+    music = i.music
+    // Waiting for lookups before converting: continue once none is running.
+    if (stage === 'waiting' && pendingConvert && !music.albums.some((a) => a.lookup.state === 'searching')) {
+      const c = pendingConvert
+      stage = 'music'
+      convert(c)
+    }
+  }
+
+  /** Albums with suggestions to confirm get the review screen before converting. */
   async function convert(onConflict: OnConflict) {
+    if (!selected) return
+    if (music.albums.some((a) => a.lookup.state === 'searching')) {
+      pendingConvert = onConflict
+      stage = 'waiting'
+      return
+    }
+    const toReview = music.albums.filter((a) => a.lookup.needs_review).map((a) => a.key)
+    if (toReview.length) {
+      pendingConvert = onConflict
+      reviewTotal = toReview.length
+      reviewQueue = toReview.slice(1)
+      reviewing = toReview[0]
+      return
+    }
+    pendingConvert = null
+    await runConvert(onConflict)
+  }
+
+  async function reviewDone() {
+    await refreshMusic()
+    if (reviewQueue.length) {
+      reviewing = reviewQueue[0]
+      reviewQueue = reviewQueue.slice(1)
+      return
+    }
+    reviewing = null
+    if (pendingConvert) {
+      const c = pendingConvert
+      pendingConvert = null
+      await runConvert(c)
+    }
+  }
+
+  function skipWaiting() {
+    // Convert without waiting: open lookups are simply not used.
+    const c = pendingConvert
+    stage = 'music'
+    pendingConvert = null
+    if (c) runConvert(c)
+  }
+
+  async function runConvert(onConflict: OnConflict) {
     if (!selected) return
     stage = 'converting'
     fractions = {}
@@ -180,6 +240,7 @@
       if (!i.ffmpeg_ok) error = { key: 'error.ffmpeg_missing' }
       unlisten.push(await onConvertEvent(onEvent))
       unlisten.push(await onItunesWait(() => (waitingItunes = true)))
+      unlisten.push(await onMetadata(refreshMusic))
       unlisten.push(await onDrop({ hover: (on) => (hover = on), drop: add }))
     })()
     return () => unlisten.forEach((u) => u())
@@ -202,7 +263,13 @@
     </div>
   {/if}
 
-  {#if stage === 'converting'}
+  {#if stage === 'waiting'}
+    <section class="progress">
+      <div class="spinner" aria-hidden="true"></div>
+      <h1>{t('ui.waiting_lookup')}</h1>
+      <button class="secondary" onclick={skipWaiting}>{t('ui.skip')}</button>
+    </section>
+  {:else if stage === 'converting'}
     <Progress total={music.track_count} {finished} {fractions} {analysing} {cancelling} waiting={waitingItunes} oncancel={cancel} />
   {:else if stage === 'done' && summary}
     <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
@@ -221,7 +288,17 @@
 
       <div class="scroll">
         {#each music.albums as album (album.id)}
-          <AlbumCard {album} plan={preview} onremove={() => removeAlbum(album.tracks.map((tr) => tr.id))} />
+          <AlbumCard
+            {album}
+            plan={preview}
+            onremove={() => removeAlbum(album.tracks.map((tr) => tr.id))}
+            onreview={() => {
+              reviewQueue = []
+              reviewTotal = 1
+              pendingConvert = null
+              reviewing = album.key
+            }}
+          />
         {/each}
 
         {#if preview && preview.notes.length}
@@ -263,6 +340,21 @@
     {/if}
     {#if info}<span class="muted small">{t('ui.version', { version: info.version })}</span>{/if}
   </footer>
+
+  {#if reviewing}
+    {#key reviewing}
+      <Review
+        albumKey={reviewing}
+        progress={reviewTotal > 1 ? t('ui.review_progress', { n: reviewTotal - reviewQueue.length, total: reviewTotal }) : null}
+        ondone={reviewDone}
+        onerror={(e) => {
+          fail(e)
+          reviewing = null
+          pendingConvert = null
+        }}
+      />
+    {/key}
+  {/if}
 
   {#if showAdvanced && info}
     <Advanced {info} onclose={() => (showAdvanced = false)} onchange={setInfo} onerror={fail} />

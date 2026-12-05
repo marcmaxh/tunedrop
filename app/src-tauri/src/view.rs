@@ -25,6 +25,8 @@ pub struct TrackView {
 #[derive(Serialize)]
 pub struct AlbumView {
     pub id: usize,
+    /// Stable album key for lookups and reviews.
+    pub key: String,
     pub title: String,
     pub artist: Option<String>,
     pub year: Option<u32>,
@@ -33,6 +35,7 @@ pub struct AlbumView {
     pub quality: Option<Message>,
     pub tracks: Vec<TrackView>,
     pub missing_tags: bool,
+    pub lookup: crate::lookup::LookupView,
 }
 
 #[derive(Serialize)]
@@ -55,20 +58,24 @@ fn file_name(p: &std::path::Path) -> String {
 
 pub fn music(inner: &Inner) -> MusicView {
     let tracks = &inner.tracks;
+    // Grouping uses the files' own tags so albums stay put while being edited.
     let albums = albums::group(tracks)
         .into_iter()
         .map(|a| {
             let labels: Vec<Message> = a.tracks.iter().map(|&i| quality::source_label(&tracks[i].audio)).collect();
             let shared = labels.iter().all(|l| l == &labels[0]).then(|| labels[0].clone());
             let missing_tags = a.tracks.iter().any(|&i| {
-                let t = &tracks[i].tags;
+                let t = inner.tags(i);
                 t.title.is_none() || t.artist.is_none() || t.album.is_none() || t.track.is_none()
             });
+            let first = inner.tags(a.tracks[0]);
             AlbumView {
                 id: a.id,
-                year: a.tracks.iter().find_map(|&i| tracks[i].tags.year),
-                title: a.title,
-                artist: a.artist,
+                lookup: crate::lookup::view(inner, &a),
+                key: a.key,
+                year: a.tracks.iter().find_map(|&i| inner.tags(i).year),
+                title: first.album.clone().unwrap_or(a.title),
+                artist: first.album_artist.clone().or(a.artist),
                 folder: a.folder,
                 quality: shared,
                 missing_tags,
@@ -78,14 +85,15 @@ pub fn music(inner: &Inner) -> MusicView {
                     .zip(labels)
                     .map(|(&i, quality)| {
                         let t = &tracks[i];
+                        let tags = inner.tags(i);
                         TrackView {
                             id: i,
-                            title: t.tags.title.clone().unwrap_or_else(|| {
+                            title: tags.title.clone().unwrap_or_else(|| {
                                 t.path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
                             }),
-                            artist: t.tags.artist.clone(),
-                            number: t.tags.track,
-                            disc: t.tags.disc,
+                            artist: tags.artist.clone(),
+                            number: tags.track,
+                            disc: tags.disc,
                             duration: t.audio.duration_secs,
                             quality,
                             file: file_name(&t.path),

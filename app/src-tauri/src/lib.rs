@@ -2,6 +2,7 @@
 //! No conversion logic lives here.
 
 mod commands;
+mod lookup;
 mod platform;
 mod view;
 
@@ -33,11 +34,41 @@ pub struct Inner {
     pub covers: std::collections::HashMap<PathBuf, Option<String>>,
     /// Last batch, for the report.
     pub last_results: Vec<(PathBuf, Outcome)>,
+    /// Tags chosen on the review screen, per file (the files themselves are never touched).
+    pub edits: std::collections::HashMap<PathBuf, tunedrop_core::tags::TagSet>,
+    /// MusicBrainz lookups per album key.
+    pub lookups: std::collections::HashMap<String, lookup::Lookup>,
+    /// Covers chosen on the review screen, per album key.
+    pub album_covers: std::collections::HashMap<String, Arc<Vec<u8>>>,
+    /// Albums whose suggestions were accepted, edited or declined.
+    pub reviewed: std::collections::HashSet<String>,
+    /// Cover thumbnails of MusicBrainz releases (data URLs), per release id.
+    pub release_thumbs: std::collections::HashMap<String, Option<String>>,
+}
+
+impl Inner {
+    /// The tags that will be written for track `i`: edits if any, else the file's own.
+    pub fn tags(&self, i: usize) -> &tunedrop_core::tags::TagSet {
+        let t = &self.tracks[i];
+        self.edits.get(&t.path).unwrap_or(&t.tags)
+    }
+
+    /// Tracks with their effective tags, ready for planning.
+    pub fn effective_tracks(&self) -> Vec<Probed> {
+        (0..self.tracks.len())
+            .map(|i| {
+                let mut t = self.tracks[i].clone();
+                t.tags = self.tags(i).clone();
+                t
+            })
+            .collect()
+    }
 }
 
 pub struct AppState {
     pub paths: Paths,
     pub tools: Result<Tools, String>,
+    pub mb: Result<tunedrop_core::musicbrainz::Client, String>,
     pub inner: Mutex<Inner>,
 }
 
@@ -91,6 +122,7 @@ pub fn run() {
             app.manage(Arc::new(AppState {
                 paths,
                 tools,
+                mb: tunedrop_core::musicbrainz::Client::new().map_err(|e| e.detail),
                 inner: Mutex::new(Inner { settings, ..Default::default() }),
             }));
             Ok(())
@@ -113,6 +145,10 @@ pub fn run() {
             commands::save_report,
             commands::set_add_to_itunes,
             commands::choose_itunes_folder,
+            lookup::review,
+            lookup::apply_review,
+            lookup::skip_review,
+            lookup::release_cover,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunedrop");
