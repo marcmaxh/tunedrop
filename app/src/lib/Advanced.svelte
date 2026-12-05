@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, confirmDialog, pickFolder, type AppInfo, type OutputFormat, type Profile, type Quality } from '../api'
+  import { untrack } from 'svelte'
   import { t, type Message } from '../i18n'
 
   let {
@@ -34,6 +35,9 @@
   let qualityIndex = $state(0)
   let flacCompression = $state(5)
   let dsdHighRate = $state(false)
+  // Initial choice only; the user picks from here.
+  let dest = $state<'itunes' | 'usual' | 'own'>(untrack(() => (info.itunes_supported ? 'itunes' : 'usual')))
+  let ownFolder = $state<string | null>(null)
   let renaming = $state<string | null>(null)
   let newName = $state('')
 
@@ -55,8 +59,17 @@
       quality: options[Math.min(qualityIndex, options.length - 1)].q,
       advanced: { flac_compression: flacCompression, dsd_high_rate: dsdHighRate },
     }
-    const ok = await run(api.saveProfile({ name, target, destination: format === 'flac' ? null : { type: 'itunes' } }))
-    if (ok) name = ''
+    const destination =
+      dest === 'own' && ownFolder
+        ? ({ type: 'folder', path: ownFolder } as const)
+        : dest === 'itunes' && format !== 'flac'
+          ? ({ type: 'itunes' } as const)
+          : null
+    const ok = await run(api.saveProfile({ name, target, destination }))
+    if (ok) {
+      name = ''
+      ownFolder = null
+    }
   }
 
   async function remove(p: Profile) {
@@ -65,6 +78,21 @@
 
   async function rename(p: Profile) {
     if (await run(api.renameProfile(p.id, newName))) renaming = null
+  }
+
+  async function chooseOwnFolder() {
+    const f = await pickFolder()
+    if (f) {
+      ownFolder = f
+      dest = 'own'
+    }
+  }
+
+  function where(p: Profile): string {
+    const d = p.destination
+    if (d?.type === 'folder') return d.path
+    if (d?.type === 'itunes' && info.itunes_supported && p.target.format !== 'flac') return t('ui.add_to_itunes')
+    return info.save_folder
   }
 
   async function chooseFolder() {
@@ -92,6 +120,7 @@
             <button class="link" onclick={() => (renaming = null)}>{t('ui.back')}</button>
           {:else}
             <span class="pname">{p.name}</span>
+            <span class="muted small where">{where(p)}</span>
             {#if p.is_default}<span class="badge">{t('ui.default_badge')}</span>{/if}
             <div class="spacer"></div>
             {#if !p.is_default}<button class="link" onclick={() => run(api.setDefaultProfile(p.id))}>{t('ui.make_default')}</button>{/if}
@@ -125,6 +154,18 @@
       {#if format === 'alac' || format === 'flac' || format === 'wav' || format === 'aiff'}
         <label class="check"><input type="checkbox" bind:checked={dsdHighRate} /> {t('ui.dsd_high_rate')}</label>
       {/if}
+      <fieldset class="dest">
+        <legend>{t('ui.goes_to')}</legend>
+        {#if info.itunes_supported && format !== 'flac'}
+          <label class="check"><input type="radio" bind:group={dest} value="itunes" /> {t('ui.add_to_itunes')}</label>
+        {/if}
+        <label class="check"><input type="radio" bind:group={dest} value="usual" /> {t('ui.usual_folder', { path: info.save_folder })}</label>
+        <label class="check">
+          <input type="radio" bind:group={dest} value="own" disabled={!ownFolder} />
+          {ownFolder ?? t('ui.own_folder')}
+          <button class="secondary small" onclick={chooseOwnFolder}>{t('ui.change')}</button>
+        </label>
+      </fieldset>
       <label>{t('ui.name')}
         <input bind:value={name} />
       </label>

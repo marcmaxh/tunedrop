@@ -147,6 +147,7 @@ pub fn run() {
             commands::set_save_folder,
             commands::save_report,
             commands::set_add_to_itunes,
+            commands::set_profile_folder,
             commands::choose_itunes_folder,
             lookup::review,
             lookup::apply_review,

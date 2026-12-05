@@ -78,10 +78,14 @@ impl Client {
 
     /// Searches for the album and returns editions, best match first.
     pub async fn find(&self, q: &AlbumQuery) -> Result<Vec<Candidate>> {
-        let Some(query) = q.lucene() else { return Ok(vec![]) };
-        let path = format!("/release?fmt=json&limit=15&query={}", urlencode(&query));
-        let found: SearchResult = self.get(&path).await?;
-        let mut hits: Vec<SearchRelease> = found.releases.into_iter().filter(|r| r.score >= 50).collect();
+        let mut hits: Vec<SearchRelease> = match q.lucene() {
+            Some(query) => {
+                let path = format!("/release?fmt=json&limit=15&query={}", urlencode(&query));
+                let found: SearchResult = self.get(&path).await?;
+                found.releases.into_iter().filter(|r| r.score >= 50).collect()
+            }
+            None => self.releases_from_songs(q).await?,
+        };
         // Prefer editions with the right number of tracks before spending requests.
         hits.sort_by_key(|r| (r.track_count != q.durations.len() as u32, std::cmp::Reverse(r.score)));
         let mut out = Vec::new();
@@ -95,6 +99,49 @@ impl Client {
         }
         out.sort_by(|a, b| b.score.total_cmp(&a.score));
         Ok(out)
+    }
+
+    /// Releases that contain several of the songs, most shared first.
+    async fn releases_from_songs(&self, q: &AlbumQuery) -> Result<Vec<SearchRelease>> {
+        let queries = q.recording_queries();
+        let mut counts: std::collections::HashMap<String, (u32, u32)> = Default::default();
+        let mut last_err = None;
+        let mut answered = 0;
+        for query in &queries {
+            let path = format!("/recording?fmt=json&limit=10&query={}", urlencode(query));
+            // One busy answer shouldn't sink the lookup: use the songs that did answer.
+            let found: RecordingSearch = match self.get(&path).await {
+                Ok(f) => f,
+                Err(e) => {
+                    tracing::warn!("song search: {}", e.detail);
+                    last_err = Some(e);
+                    continue;
+                }
+            };
+            answered += 1;
+            let mut seen = std::collections::HashSet::new();
+            for rec in found.recordings.into_iter().filter(|r| r.score >= 70) {
+                for rel in rec.releases {
+                    if seen.insert(rel.id.clone()) {
+                        let e = counts.entry(rel.id).or_insert((0, rel.track_count));
+                        e.0 += 1;
+                    }
+                }
+            }
+        }
+        if answered == 0
+            && let Some(e) = last_err
+        {
+            return Err(e);
+        }
+        let n = answered.max(1) as u32;
+        let mut hits: Vec<SearchRelease> = counts
+            .into_iter()
+            .map(|(id, (c, track_count))| SearchRelease { id, score: 100 * c / n, track_count })
+            .collect();
+        hits.sort_by_key(|h| std::cmp::Reverse(h.score));
+        hits.truncate(15);
+        Ok(hits)
     }
 
     /// Front cover from the Cover Art Archive (`size` 250, 500 or 1200), if any.
@@ -141,12 +188,17 @@ pub struct AlbumQuery {
     pub album: Option<String>,
     /// Durations of the local tracks in album order, in seconds.
     pub durations: Vec<f64>,
+    /// Song titles in album order, from tags or file names.
+    #[serde(default)]
+    pub titles: Vec<Option<String>>,
 }
 
 impl AlbumQuery {
     /// Builds a query from the tracks' tags, falling back to the folder name
     /// (e.g. "Miles Davis - Kind of Blue (1959) [FLAC]").
-    pub fn new(tags: &[&TagSet], durations: Vec<f64>, folder_name: &str) -> AlbumQuery {
+    /// `file_names` are the files' names without extension ("03 - So What").
+    pub fn new(tags: &[&TagSet], durations: Vec<f64>, folder_name: &str, file_names: &[String]) -> AlbumQuery {
+        let hints: Vec<FileHint> = file_names.iter().map(|n| parse_file_name(n)).collect();
         let common = |f: fn(&TagSet) -> Option<String>| tags.iter().find_map(|t| f(t));
         let mut artist = common(|t| t.album_artist.clone()).or_else(|| {
             let a = tags.first().and_then(|t| t.artist.clone())?;
@@ -162,7 +214,34 @@ impl AlbumQuery {
                 artist = fa;
             }
         }
-        AlbumQuery { artist, album, durations }
+        // "Artist - Title" file names, when every file names the same artist.
+        if artist.is_none()
+            && let Some(a) = hints.first().and_then(|h| h.artist.clone())
+            && hints.iter().all(|h| h.artist.as_deref().is_some_and(|x| x.eq_ignore_ascii_case(&a)))
+        {
+            artist = Some(a);
+        }
+        let titles = (0..durations.len())
+            .map(|i| tags.get(i).and_then(|t| t.title.clone()).or_else(|| hints.get(i).and_then(|h| h.title.clone())))
+            .collect();
+        AlbumQuery { artist, album, durations, titles }
+    }
+
+    /// Without an album name: search a few songs by title instead.
+    fn recording_queries(&self) -> Vec<String> {
+        self.titles
+            .iter()
+            .flatten()
+            .filter(|t| t.chars().filter(|c| c.is_alphabetic()).count() >= 3)
+            .take(3)
+            .map(|t| {
+                let mut q = format!("recording:{}", phrase(t));
+                if let Some(a) = self.artist.as_deref().filter(|a| !a.trim().is_empty()) {
+                    q.push_str(&format!(" AND artist:{}", phrase(a)));
+                }
+                q
+            })
+            .collect()
     }
 
     fn lucene(&self) -> Option<String> {
@@ -173,6 +252,47 @@ impl AlbumQuery {
         }
         Some(q)
     }
+}
+
+/// What a file name says about a song.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FileHint {
+    pub track: Option<u32>,
+    pub artist: Option<String>,
+    pub title: Option<String>,
+}
+
+/// "03 - So What", "1-03 So What", "03. Miles Davis - So What", "Miles_Davis-So_What".
+pub fn parse_file_name(stem: &str) -> FileHint {
+    let s = strip_technical(stem);
+    let s = s.trim();
+    // Leading track number, possibly "1-03" / "103" style.
+    let digits: String = s.chars().take_while(|c| c.is_ascii_digit() || *c == '-').collect();
+    let (track, rest) = if digits.chars().any(|c| c.is_ascii_digit()) && digits.len() <= 5 {
+        let last = digits.rsplit('-').find(|p| !p.is_empty()).unwrap_or("");
+        let n = last.parse::<u32>().ok().map(|n| if last.len() >= 3 { n % 100 } else { n }).filter(|&n| n > 0);
+        (n, s[digits.len()..].trim_start_matches([' ', '.', '-', '_', ')']).trim())
+    } else {
+        (None, s)
+    };
+    let parts: Vec<&str> = rest.split(" - ").map(str::trim).filter(|p| !p.is_empty()).collect();
+    let (artist, title) = match parts.as_slice() {
+        [] => (None, None),
+        [t] => (None, Some(t.to_string())),
+        [a, t] => (Some(a.to_string()), Some(t.to_string())),
+        [a, .., t] => (Some(a.to_string()), Some(t.to_string())),
+    };
+    let title = title.filter(|t| !t.chars().all(|c| c.is_ascii_digit() || c.is_whitespace()));
+    FileHint { track, artist, title }
+}
+
+/// Lower case letters and digits only, for comparing titles.
+fn normalize(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn titles_match(a: &str, b: &str) -> bool {
+    a == b || (a.len() >= 6 && b.len() >= 6 && (a.contains(b) || b.contains(a)))
 }
 
 /// "Artist - Album", "Artist - 1999 - Album", "1999 - Album", with bracketed
@@ -244,6 +364,20 @@ fn strip_technical(name: &str) -> String {
 
 #[derive(Deserialize)]
 struct SearchResult {
+    #[serde(default)]
+    releases: Vec<SearchRelease>,
+}
+
+#[derive(Deserialize)]
+struct RecordingSearch {
+    #[serde(default)]
+    recordings: Vec<RecordingHit>,
+}
+
+#[derive(Deserialize)]
+struct RecordingHit {
+    #[serde(default)]
+    score: u32,
     #[serde(default)]
     releases: Vec<SearchRelease>,
 }
@@ -467,6 +601,13 @@ impl Candidate {
         } else {
             s -= 5.0 * (local as f64 - self.tracks.len() as f64).abs().min(6.0);
         }
+        // Song titles (from tags or file names) found in the track list.
+        let known: Vec<String> = q.titles.iter().flatten().map(|t| normalize(t)).filter(|t| !t.is_empty()).collect();
+        if !known.is_empty() {
+            let theirs: Vec<String> = self.tracks.iter().map(|t| normalize(&t.title)).collect();
+            let hits = known.iter().filter(|k| theirs.iter().any(|t| titles_match(k, t))).count();
+            s += 15.0 * hits as f64 / known.len() as f64;
+        }
         s.clamp(0.0, 100.0)
     }
 
@@ -546,7 +687,7 @@ mod tests {
     }
 
     fn q(durations: Vec<f64>) -> AlbumQuery {
-        AlbumQuery { artist: Some("Miles Davis".into()), album: Some("Kind of Blue".into()), durations }
+        AlbumQuery { artist: Some("Miles Davis".into()), album: Some("Kind of Blue".into()), durations, titles: vec![] }
     }
 
     #[test]
@@ -632,15 +773,49 @@ mod tests {
     #[test]
     fn query_uses_tags_then_folder() {
         let t = TagSet { album: Some("Blue".into()), artist: Some("Joni Mitchell".into()), ..Default::default() };
-        let qq = AlbumQuery::new(&[&t], vec![1.0], "whatever");
+        let qq = AlbumQuery::new(&[&t], vec![1.0], "whatever", &[]);
         assert_eq!(qq.lucene().unwrap(), r#"release:"Blue" AND artist:"Joni Mitchell""#);
         let empty = TagSet::default();
-        let qq = AlbumQuery::new(&[&empty], vec![], "Joni Mitchell - Blue (1971)");
+        let qq = AlbumQuery::new(&[&empty], vec![], "Joni Mitchell - Blue (1971)", &[]);
         assert_eq!((qq.artist.as_deref(), qq.album.as_deref()), (Some("Joni Mitchell"), Some("Blue")));
-        let qq = AlbumQuery::new(&[&empty], vec![], "");
+        let qq = AlbumQuery::new(&[&empty], vec![], "", &[]);
         assert!(qq.lucene().is_none());
+        assert!(qq.recording_queries().is_empty());
         assert_eq!(phrase(r#"Say "Hi""#), r#""Say \"Hi\"""#);
         assert_eq!(urlencode("a b&é"), "a%20b%26%C3%A9");
+    }
+
+    #[test]
+    fn file_names_are_understood() {
+        let p = |s| parse_file_name(s);
+        assert_eq!(p("03 - So What"), FileHint { track: Some(3), artist: None, title: Some("So What".into()) });
+        assert_eq!(p("1-03 So What"), FileHint { track: Some(3), artist: None, title: Some("So What".into()) });
+        assert_eq!(p("103. So What"), FileHint { track: Some(3), artist: None, title: Some("So What".into()) });
+        assert_eq!(
+            p("03. Miles Davis - So What"),
+            FileHint { track: Some(3), artist: Some("Miles Davis".into()), title: Some("So What".into()) }
+        );
+        assert_eq!(p("Miles_Davis - So_What [FLAC]").title.as_deref(), Some("So What"));
+        assert_eq!(p("Track 01").title.as_deref(), Some("Track 01"));
+        assert_eq!(p("07").title, None);
+    }
+
+    #[test]
+    fn titles_from_file_names_drive_queries_and_ranking() {
+        let empty = TagSet::default();
+        let names =
+            vec!["01 - So What".to_string(), "02 - Freddie Freeloader".to_string(), "03 - Blue in Green".to_string()];
+        let qq = AlbumQuery::new(&[&empty, &empty, &empty], vec![562.0, 586.0, 337.0], "New folder (2)", &names);
+        assert_eq!(qq.titles[1].as_deref(), Some("Freddie Freeloader"));
+        let qq2 = AlbumQuery { album: None, ..qq.clone() };
+        assert_eq!(qq2.recording_queries()[0], r#"recording:"So What""#);
+        // Matching titles raise the score of an edition whose lengths are off.
+        let r1: Release = serde_json::from_str(release_json()).unwrap();
+        let with_titles = Candidate::from_release(r1, 60, &AlbumQuery { durations: vec![1.0, 1.0, 1.0], ..qq.clone() });
+        let r2: Release = serde_json::from_str(release_json()).unwrap();
+        let without =
+            Candidate::from_release(r2, 60, &AlbumQuery { durations: vec![1.0, 1.0, 1.0], titles: vec![], ..qq });
+        assert!(with_titles.score >= without.score + 14.0, "{} vs {}", with_titles.score, without.score);
     }
 
     /// Talks to the real MusicBrainz; run by hand with `--ignored`.
@@ -652,10 +827,36 @@ mod tests {
             artist: Some("Miles Davis".into()),
             album: Some("Kind of Blue".into()),
             durations: vec![562.0, 586.0, 337.0, 693.0, 566.0],
+            titles: vec![],
         };
         let found = c.find(&q).await.unwrap();
         assert!(!found.is_empty());
         assert_eq!(found[0].title, "Kind of Blue");
         assert!(c.front_cover(&found[0].id, 250).await.unwrap().is_some());
+    }
+
+    /// Album found from song titles alone (no album name); run with `--ignored`.
+    #[tokio::test]
+    #[ignore]
+    async fn live_lookup_by_song_titles() {
+        let c = Client::new().unwrap();
+        let names = [
+            "01 - So What",
+            "02 - Freddie Freeloader",
+            "03 - Blue in Green",
+            "04 - All Blues",
+            "05 - Flamenco Sketches",
+        ]
+        .map(String::from);
+        let empty = TagSet::default();
+        let durations = vec![562.0, 586.0, 337.0, 693.0, 566.0];
+        let mut q = AlbumQuery::new(&[&empty; 5], durations, "", &names);
+        q.artist = Some("Miles Davis".into());
+        let found = c.find(&q).await.unwrap();
+        assert!(
+            found.iter().any(|f| f.title == "Kind of Blue"),
+            "{:?}",
+            found.iter().map(|f| &f.title).collect::<Vec<_>>()
+        );
     }
 }

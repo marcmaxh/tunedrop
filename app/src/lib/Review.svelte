@@ -25,7 +25,9 @@
   let edition = $state<string | null>(null)
   let album = $state<Record<string, Choice>>({})
   let tracks = $state<Record<number, Record<string, Choice>>>({})
-  let editedTitles = $state<Record<number, string>>({})
+  /** Values typed by hand per song: track number, title, artist. */
+  let edited = $state<Record<number, Partial<Record<Field, string>>>>({})
+  const songFields: Field[] = ['track', 'title', 'artist']
   let useCover = $state(false)
   let proposedCover = $state<string | null>(null)
   let touched = $state(false)
@@ -56,7 +58,7 @@
         }
       }
       tracks = tr
-      editedTitles = {}
+      edited = {}
       useCover = r.cover_proposed
       touched = false
       proposedCover = r.selected ? await api.releaseCover(r.selected) : null
@@ -103,7 +105,7 @@
         const take = onlyMissing || !c ? row.preselected : c.use
         if (take) setField(tags, row.field, onlyMissing || !c ? row.proposed ?? '' : c.value)
       }
-      if (!onlyMissing && editedTitles[track.id] !== undefined) setField(tags, 'title', editedTitles[track.id])
+      if (!onlyMissing) for (const [f, v] of Object.entries(edited[track.id] ?? {})) setField(tags, f as Field, v ?? '')
       return { id: track.id, tags }
     })
   }
@@ -259,25 +261,27 @@
         {#each review.tracks as track (track.id)}
           {@const ch = tracks[track.id] ?? {}}
           <li>
-            <div class="row">
-              <span class="num">{track.current.track ?? ''}</span>
-              <input
-                class="val title"
-                value={editedTitles[track.id] ?? (ch.title?.use ? ch.title.value : track.current.title ?? '')}
-                placeholder={track.file}
-                oninput={(e) => {
-                  editedTitles[track.id] = e.currentTarget.value
-                  touched = true
-                }}
-                aria-label={t('field.title')}
-              />
+            <div class="row song">
+              {#each songFields as f}
+                <input
+                  class="val {f}"
+                  value={edited[track.id]?.[f] ?? (ch[f]?.use ? ch[f].value : str((track.current as any)[f]))}
+                  placeholder={f === 'title' ? track.file : t(`field.${f}`)}
+                  inputmode={f === 'track' ? 'numeric' : undefined}
+                  oninput={(e) => {
+                    edited[track.id] = { ...(edited[track.id] ?? {}), [f]: e.currentTarget.value }
+                    touched = true
+                  }}
+                  aria-label={t(`field.${f}`)}
+                />
+              {/each}
             </div>
             {#each Object.entries(ch) as [f, c]}
-              {#if f !== 'title' || editedTitles[track.id] === undefined}
-              <label class="check small sugg">
-                <input type="checkbox" bind:checked={c.use} onchange={() => (touched = true)} />
-                {t(`field.${f}`)}: <span class="muted">{str((track.current as any)[f]) || t('ui.empty')}</span> → <b>{c.suggested}</b>
-              </label>
+              {#if edited[track.id]?.[f as Field] === undefined}
+                <label class="check small sugg">
+                  <input type="checkbox" bind:checked={c.use} onchange={() => (touched = true)} />
+                  {t(`field.${f}`)}: <span class="muted">{str((track.current as any)[f]) || t('ui.empty')}</span> → <b>{c.suggested}</b>
+                </label>
               {/if}
             {/each}
           </li>

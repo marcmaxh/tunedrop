@@ -43,6 +43,10 @@ pub fn filter_chain(spec: &EncodeSpec, source_rate: u32, cut: Option<Cut>) -> St
     }
     if spec.dither {
         r.push("dither_method=triangular".into());
+        // 24-bit output travels as 32-bit samples; dither at the 24th bit, not the 32nd.
+        if spec.bit_depth == Some(24) {
+            r.push("dither_scale=256".into());
+        }
     }
     let needs_resampler =
         spec.sample_rate != source_rate || spec.lowpass_hz.is_some() || spec.dither || sample_format(spec).is_some();
@@ -325,6 +329,15 @@ mod tests {
         assert!(c.contains("cutoff=0.680"));
         assert!(c.contains("osf=s32"));
         assert!(args(&s, 352_800).contains("-bits_per_raw_sample 24"));
+    }
+
+    #[test]
+    fn dither_to_24_bit_works_at_the_24th_bit() {
+        let mut s = spec(OutputFormat::Alac, RateControl::Lossless, 96_000, Some(24));
+        s.dither = true;
+        assert!(filter_chain(&s, 96_000, None).ends_with("osf=s32p:dither_method=triangular:dither_scale=256"));
+        s.bit_depth = Some(16);
+        assert!(!filter_chain(&s, 96_000, None).contains("dither_scale"));
     }
 
     #[test]

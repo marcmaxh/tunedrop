@@ -98,7 +98,7 @@
   "ui.q.cd": "CD quality (16-bit / 44.1 kHz)",
   "ui.flac_compression": "FLAC compression (0 = fastest, 8 = smallest)",
   "ui.dsd_high_rate": "DSD: convert to 176.4 kHz instead of 88.2 kHz",
-  "ui.save_folder": "Folder for converted music",
+  "ui.save_folder": "Usual folder for converted music",
   "ui.update_ready": "A new version of Tunedrop is ready.",
   "ui.update_now": "Update now",
   "ui.updating": "Updating…",
@@ -179,5 +179,8 @@
   "ui.use_songs": "Use these {count} songs",
   "ui.cancel_edit": "Cancel",
   "ui.split_invalid": "The songs must be in order, at least a second long, and inside the recording.",
-  "ui.time_hint": "minutes:seconds, e.g. 4:05.50"
+  "ui.time_hint": "minutes:seconds, e.g. 4:05.50",
+  "ui.goes_to": "Where the songs go",
+  "ui.usual_folder": "The usual folder ({path})",
+  "ui.own_folder": "A folder of its own…"
 }

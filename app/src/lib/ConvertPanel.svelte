@@ -34,7 +34,14 @@
   const refusalReason = $derived(preview?.tracks.find((tr) => tr.refused)?.summary)
   const it = $derived(preview?.itunes_option ?? null)
   const toItunes = $derived(!!it && it.on && it.possible)
-  const savePath = $derived(info.save_folder)
+  // The folder this choice saves to: its own, or the usual one.
+  const savePath = $derived(
+    preview?.destination.type === 'folder'
+      ? preview.destination.path
+      : preview?.destination.type === 'itunes_not_set'
+        ? preview.destination.fallback
+        : info.save_folder,
+  )
 
   async function go() {
     // The iTunes folder is asked for once, right when it's first needed.

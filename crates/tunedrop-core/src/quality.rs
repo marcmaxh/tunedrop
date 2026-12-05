@@ -5,7 +5,8 @@
 //! Summary of the rules (see the build prompt for the full text):
 //! - Lossless: never raise bit depth, sample rate or channel count. MP3/AAC are
 //!   limited to 48 kHz, resampled within the same family (44.1 or 48), and
-//!   multichannel is mixed down to stereo. Reducing to 16-bit is dithered.
+//!   multichannel is mixed down to stereo. Every reduction in bit depth
+//!   (to 16 or 24 bits) is dithered.
 //! - Lossy: lossless outputs are refused. MP3/AAC sources (which iTunes plays)
 //!   are kept unchanged unless the target is meaningfully *smaller*. Other
 //!   codecs are capped at the next standard bitrate at or above
@@ -235,7 +236,9 @@ fn decide_lossless(info: &AudioInfo, target: &Target) -> Decision {
         _ => (24, info.sample_rate),
     };
     let bit_depth = source_depth.min(max_depth);
-    let dither = bit_depth == 16 && (source_depth > 16 || info.float);
+    // Any loss of precision is dithered: 24/32-bit or float to 16-bit, and
+    // 32-bit or float to 24-bit.
+    let dither = bit_depth < source_depth || info.float;
     Decision {
         summary: lossless_summary(format, bit_depth, sample_rate),
         notes,
@@ -333,7 +336,8 @@ fn decide_dsd(info: &AudioInfo, target: &Target) -> Decision {
             _ => (24, 88_200),
         };
         let lowpass = (sr > 44_100).then_some(DSD_LOWPASS_HZ);
-        (RateControl::Lossless, sr, Some(depth), info.channels, lowpass, depth == 16)
+        // DSD decodes to floating point: always dithered to the output depth.
+        (RateControl::Lossless, sr, Some(depth), info.channels, lowpass, true)
     } else {
         let channels = stereo_at_most(info, &mut notes);
         (requested_rate(target.quality), 44_100, None, channels, None, false)
@@ -515,6 +519,7 @@ mod tests {
     fn real_32_bit_and_float_are_limited_to_24() {
         let s = spec(&decide(&lossless(Codec::Pcm, 32, 48_000, 2), &t("alac"))).clone();
         assert_eq!(s.bit_depth, Some(24));
+        assert!(s.dither, "32 → 24 bit is dithered too");
         let mut f = lossless(Codec::Pcm, 32, 48_000, 2);
         f.bit_depth = None;
         f.float = true;
@@ -673,7 +678,7 @@ mod tests {
         let s = spec(&d);
         assert_eq!((s.bit_depth, s.sample_rate), (Some(24), 88_200));
         assert_eq!(s.lowpass_hz, Some(DSD_LOWPASS_HZ));
-        assert!(s.from_dsd && !s.dither);
+        assert!(s.from_dsd && s.dither);
         assert_eq!(d.notes[0].key, "note.dsd");
     }
 

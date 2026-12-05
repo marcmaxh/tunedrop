@@ -217,11 +217,12 @@
     }
   }
 
+  /** "Change…" under the Convert button: the folder for the selected choice. */
   async function changeFolder() {
     const f = await pickFolder()
     if (!f) return
     try {
-      setInfo(await api.setSaveFolder(f))
+      setInfo(await api.setProfileFolder(selected, f))
     } catch (e) {
       fail(e)
     }

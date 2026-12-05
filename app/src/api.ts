@@ -167,6 +167,7 @@ export const api = {
   setSaveFolder: (path: string) => call<AppInfo>('set_save_folder', { path }),
   saveReport: (path: string) => call<void>('save_report', { path }),
   setAddToItunes: (profileId: string, on: boolean) => call<AppInfo>('set_add_to_itunes', { profileId, on }),
+  setProfileFolder: (profileId: string, path: string) => call<AppInfo>('set_profile_folder', { profileId, path }),
   chooseItunesFolder: (path: string, force: boolean) => call<AppInfo>('choose_itunes_folder', { path, force }),
   review: (key: string, edition: string | null) => call<Review>('review', { key, edition }),
   applyReview: (key: string, tracks: { id: number; tags: TagSet }[], coverFrom: string | null) =>

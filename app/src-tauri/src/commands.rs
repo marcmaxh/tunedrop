@@ -349,6 +349,15 @@ async fn watch_itunes(
     }
 }
 
+/// Gives a profile its own folder ("Save to a folder" for that choice only).
+#[tauri::command]
+pub async fn set_profile_folder(state: State<'_>, profile_id: String, path: PathBuf) -> CmdResult<AppInfo> {
+    let mut inner = state.inner.lock().await;
+    inner.settings.set_destination(&profile_id, Some(Destination::Folder(path))).map_err(profile_error)?;
+    save_settings(&state, &inner)?;
+    Ok(app_info_from(&state, &inner))
+}
+
 #[tauri::command]
 pub async fn set_add_to_itunes(state: State<'_>, profile_id: String, on: bool) -> CmdResult<AppInfo> {
     let mut inner = state.inner.lock().await;

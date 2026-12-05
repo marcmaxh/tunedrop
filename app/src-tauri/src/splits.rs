@@ -168,7 +168,7 @@ pub async fn split_suggest(state: State<'_>, track_id: usize) -> Result<EditorVi
     let mut plan = None;
     if let Ok(client) = state.mb.clone() {
         let folder = track.path.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-        let query = AlbumQuery::new(&[&tags], vec![], folder.as_deref().unwrap_or(""));
+        let query = AlbumQuery::new(&[&tags], vec![], folder.as_deref().unwrap_or(""), &[]);
         match client.find(&query).await {
             Ok(found) => {
                 // An edition whose total length matches the file (within 1 % or 10 s).

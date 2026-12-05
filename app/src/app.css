@@ -199,3 +199,8 @@ input.val.on { border-color: var(--accent); }
 label.check { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 input[type='checkbox'] { width: 1.15rem; height: 1.15rem; }
 input.val.time { width: 7.5rem; flex: none; font-variant-numeric: tabular-nums; }
+.songs .song input.track { width: 3.5rem; flex: none; text-align: right; }
+.songs .song input.artist { flex: 0.7; }
+.profiles .where { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+fieldset.dest { border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 0.4rem; padding: 0.6rem 0.8rem; }
+fieldset.dest legend { padding: 0 0.3rem; }

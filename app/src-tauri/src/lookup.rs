@@ -98,7 +98,12 @@ pub fn start_lookups(app: &AppHandle, state: Arc<AppState>, inner: &mut Inner) {
         let tags: Vec<&TagSet> = a.tracks.iter().map(|&i| inner.tags(i)).collect();
         let durations = a.tracks.iter().map(|&i| inner.tracks[i].audio.duration_secs).collect();
         let folder = a.folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        queue.push((a.key.clone(), AlbumQuery::new(&tags, durations, &folder)));
+        let names: Vec<String> = a
+            .tracks
+            .iter()
+            .map(|&i| inner.tracks[i].path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+            .collect();
+        queue.push((a.key.clone(), AlbumQuery::new(&tags, durations, &folder, &names)));
         inner.lookups.insert(a.key, Lookup::Searching);
     }
     if queue.is_empty() {
