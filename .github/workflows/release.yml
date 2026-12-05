@@ -15,7 +15,11 @@ permissions:
   contents: write
 
 jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg.yml
+
   windows:
+    needs: ffmpeg
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -34,11 +38,20 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      - name: FFmpeg
+      - name: Full FFmpeg for test files
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/fetch-ffmpeg-windows.sh "$FFMPEG_BRANCH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ffmpeg-windows
+          path: ffmpeg-bundled
+
+      - name: Bundle the small FFmpeg
+        shell: bash
+        run: scripts/use-bundled-ffmpeg.sh ffmpeg-bundled
 
       - name: Test
         run: cargo test -p tunedrop-core

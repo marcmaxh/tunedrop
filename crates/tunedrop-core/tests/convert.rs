@@ -563,7 +563,7 @@ async fn reviewed_tags_and_cover_are_written() {
 
 /// Raw 16-bit PCM of a whole file (decoded by FFmpeg, gapless info honoured).
 fn pcm(path: &std::path::Path) -> Vec<u8> {
-    let t = tools();
+    let t = fixture_tools();
     let out = std::process::Command::new(&t.ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(path)

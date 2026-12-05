@@ -13,13 +13,28 @@ use tunedrop_core::batch::{self, Event, Job, OnConflict, Outcome, RunOptions};
 use tunedrop_core::ffmpeg::Tools;
 use tunedrop_core::profile::{Profile, Target};
 
+/// The FFmpeg under test: what Tunedrop itself runs (`TUNEDROP_FFMPEG_DIR`,
+/// e.g. the small bundled build).
 pub fn tools() -> Tools {
     Tools::locate().expect("ffmpeg and ffprobe must be installed to run integration tests")
 }
 
+/// A full FFmpeg for making test files and checking results
+/// (`TUNEDROP_FIXTURE_FFMPEG_DIR`), defaulting to the one under test.
+pub fn fixture_tools() -> Tools {
+    match std::env::var_os("TUNEDROP_FIXTURE_FFMPEG_DIR") {
+        Some(dir) => {
+            let dir = std::path::PathBuf::from(dir);
+            let exe = std::env::consts::EXE_SUFFIX;
+            Tools { ffmpeg: dir.join(format!("ffmpeg{exe}")), ffprobe: dir.join(format!("ffprobe{exe}")) }
+        }
+        None => tools(),
+    }
+}
+
 /// Runs ffmpeg with `args`, panicking with its output on failure.
 pub fn ffmpeg(args: &[&str]) {
-    let t = tools();
+    let t = fixture_tools();
     let out =
         Command::new(&t.ffmpeg).args(["-hide_banner", "-nostdin", "-v", "error", "-y"]).args(args).output().unwrap();
     assert!(out.status.success(), "ffmpeg {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
@@ -48,7 +63,7 @@ pub fn gen_cover(path: &Path, size: u32) {
 }
 
 pub fn ffprobe(path: &Path) -> Value {
-    let t = tools();
+    let t = fixture_tools();
     let out = Command::new(&t.ffprobe)
         .args(["-v", "error", "-print_format", "json", "-show_format", "-show_streams"])
         .arg(path)
@@ -135,7 +150,7 @@ pub async fn convert_one(input: &Path, spec: &str, out: &Path) -> (Job, PathBuf)
 
 /// MD5 of the raw audio packets (ignores tags), to prove audio was not re-encoded.
 pub fn audio_packets_md5(path: &Path) -> String {
-    let t = tools();
+    let t = fixture_tools();
     let out = Command::new(&t.ffmpeg)
         .args(["-v", "error", "-i"])
         .arg(path)
@@ -147,7 +162,7 @@ pub fn audio_packets_md5(path: &Path) -> String {
 
 /// True peak in dBFS of a file.
 pub fn true_peak(path: &Path) -> f64 {
-    let t = tools();
+    let t = fixture_tools();
     let out = Command::new(&t.ffmpeg)
         .args(["-hide_banner", "-nostats", "-i"])
         .arg(path)

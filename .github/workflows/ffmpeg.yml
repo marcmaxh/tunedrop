@@ -1,0 +1,35 @@
+name: FFmpeg
+
+# Builds the small audio-only FFmpeg that Tunedrop bundles. Cached until
+# scripts/build-ffmpeg.sh changes. Called by CI and Release.
+on:
+  workflow_call:
+
+jobs:
+  build:
+    name: ffmpeg (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [linux, windows]
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-${{ matrix.target }}-${{ hashFiles('scripts/build-ffmpeg.sh') }}
+      - name: Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          if [ "${{ matrix.target }}" = windows ]; then
+            sudo apt-get install -y --no-install-recommends mingw-w64 cmake nasm pkg-config xz-utils
+          else
+            sudo apt-get install -y --no-install-recommends nasm pkg-config libmp3lame-dev libsoxr-dev xz-utils
+          fi
+          scripts/build-ffmpeg.sh ${{ matrix.target }} ffmpeg-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.target }}
+          path: ffmpeg-out
