@@ -1,7 +1,14 @@
 <script lang="ts">
   import { t } from '../i18n'
 
-  let { reading, hover, onpick }: { reading: boolean; hover: boolean; onpick: (folder: boolean) => void } = $props()
+  let {
+    reading,
+    hover,
+    onpick,
+    onyoutube,
+  }: { reading: boolean; hover: boolean; onpick: (folder: boolean) => void; onyoutube: (text: string) => void } = $props()
+
+  let yt = $state('')
 </script>
 
 <section class="drop" class:hover aria-busy={reading}>
@@ -20,5 +27,18 @@
       <button class="secondary" onclick={() => onpick(false)}>{t('ui.choose_files')}</button>
       <button class="secondary" onclick={() => onpick(true)}>{t('ui.choose_folder')}</button>
     </div>
+    <form
+      class="yt-box"
+      onsubmit={(e) => {
+        e.preventDefault()
+        onyoutube(yt)
+      }}
+    >
+      <label for="yt-input" class="muted">{t('ui.yt.or_paste')}</label>
+      <div class="row">
+        <input id="yt-input" class="val" bind:value={yt} placeholder={t('ui.yt.placeholder')} />
+        <button class="secondary" type="submit">{t('ui.yt.find')}</button>
+      </div>
+    </form>
   {/if}
 </section>

@@ -204,3 +204,17 @@ input.val.time { width: 7.5rem; flex: none; font-variant-numeric: tabular-nums; 
 .profiles .where { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 fieldset.dest { border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 0.4rem; padding: 0.6rem 0.8rem; }
 fieldset.dest legend { padding: 0 0.3rem; }
+
+/* YouTube */
+.yt-box { display: grid; gap: 0.3rem; width: min(560px, 100%); margin-top: 1.5rem; text-align: left; }
+.yt-box input { flex: 1; }
+.dialog.yt form.row input { flex: 1; }
+.yt .found { margin: 0.75rem 0; }
+.yt .found .kind { color: var(--accent); font-weight: 600; text-transform: uppercase; font-size: 0.85rem; letter-spacing: 0.04em; }
+.yt .found h2 { margin: 0.1rem 0; }
+.yt-list { list-style: none; margin: 0.4rem 0; padding: 0; max-height: 45vh; overflow-y: auto; border-top: 1px solid var(--line); }
+.yt-list li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+.yt-list label.check { display: flex; width: 100%; gap: 0.6rem; }
+.yt-list .title { flex: 1; }
+.offers { display: grid; gap: 0.4rem; }
+.bar.mini { width: 160px; height: 10px; flex: none; }

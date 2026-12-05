@@ -25,7 +25,7 @@ fetch() { # url file
 DEMUXERS="flac,mov,wav,w64,aiff,ape,wv,tta,tak,shorten,asf,dsf,iff,mp3,aac,ogg,matroska,mpc,mpc8,ac3,eac3,caf,au"
 DECODERS="flac,alac,ape,wavpack,tta,tak,shorten,wmalossless,wmav1,wmav2,wmapro,dsd_lsbf,dsd_lsbf_planar,dsd_msbf,dsd_msbf_planar,dst,mp1,mp1float,mp2,mp2float,mp3,mp3float,aac,aac_fixed,aac_latm,vorbis,opus,musepack7,musepack8,ac3,ac3_fixed,eac3,pcm*"
 ENCODERS="libmp3lame,aac,alac,flac,pcm_s16le,pcm_s24le,pcm_u8,pcm_s16be,pcm_s24be"
-MUXERS="mp3,ipod,mp4,flac,wav,aiff,null,image2pipe"
+MUXERS="mp3,ipod,mp4,flac,wav,aiff,null,image2pipe,ogg"
 PARSERS="flac,mpegaudio,aac,aac_latm,ac3,opus,vorbis,tak,dca,mlp"
 FILTERS="aresample,aformat,anull,atrim,asetpts,volume,ebur128,astats,silencedetect,abuffer,abuffersink,highpass,lowpass"
 BSFS="aac_adtstoasc"

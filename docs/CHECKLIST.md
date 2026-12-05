@@ -80,3 +80,14 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] A DSD album (DSF) to Apple Lossless: plays in iTunes, sounds as loud as normal CDs, no hiss or distortion.
 - [ ] Every format he has (FLAC, DSF, MP3, M4A, WMA, APE…) still converts with the small FFmpeg.
 - [ ] Nowhere on screen shows raw text like "ui.something".
+
+## YouTube (0.7)
+
+- [ ] First use: "Setting up YouTube support (one time only…)" then results; later uses start right away.
+- [ ] Search words (e.g. an obscure artist) list videos; ticking a few and downloading puts each in its own folder.
+- [ ] A YouTube Music album link (music.youtube.com/playlist?list=OLAK5uy_…) shows "Album", all songs ticked, track numbers right after download.
+- [ ] A normal playlist becomes one compilation ("Various Artists"); a channel link lists the channel's videos.
+- [ ] "As on YouTube: AAC" songs go into iTunes unchanged (no conversion), with a square cover.
+- [ ] Titles like "Artist - Song (Official Video) [HD]" end up as artist "Artist", title "Song".
+- [ ] Cancel during a download leaves nothing half-finished in Music › Tunedrop › YouTube.
+- [ ] If YouTube downloads stop working one day, restarting Tunedrop the next day (yt-dlp updates itself daily) usually fixes it.

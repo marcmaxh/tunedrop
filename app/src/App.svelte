@@ -11,6 +11,7 @@
   import UpdateBanner from './lib/UpdateBanner.svelte'
   import Review from './lib/Review.svelte'
   import SplitEditor from './lib/SplitEditor.svelte'
+  import YouTube from './lib/YouTube.svelte'
 
   type Stage = 'music' | 'waiting' | 'converting' | 'done'
 
@@ -30,6 +31,7 @@
   let reviewTotal = $state(0)
   let pendingConvert = $state<OnConflict | null>(null)
   let splitting = $state<number | null>(null)
+  let youtube = $state<string | null>(null)
 
   // Conversion progress
   let fractions = $state<Record<number, number>>({})
@@ -277,13 +279,14 @@
   {:else if stage === 'done' && summary}
     <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
   {:else if !hasMusic}
-    <DropZone {reading} {hover} onpick={async (folder) => add(await pickFiles(folder))} />
+    <DropZone {reading} {hover} onpick={async (folder) => add(await pickFiles(folder))} onyoutube={(text) => (youtube = text)} />
   {:else}
     <section class="music">
       <header class="row">
         <h1>{music.albums.length === 1 ? music.albums[0].title : t('ui.songs', { count: music.track_count })}</h1>
         <div class="spacer"></div>
         <button class="secondary" onclick={async () => add(await pickFiles(false))} disabled={reading}>{t('ui.add_more')}</button>
+        <button class="secondary" onclick={() => (youtube = '')} disabled={reading}>{t('ui.yt.button')}</button>
         <button class="secondary" onclick={startOver} disabled={reading}>{t('ui.start_over')}</button>
       </header>
 
@@ -351,6 +354,15 @@
     {/if}
     {#if info}<span class="muted small">{t('ui.version', { version: info.version })}</span>{/if}
   </footer>
+
+  {#if youtube !== null}
+    <YouTube
+      initial={youtube}
+      ondone={(m) => (music = m)}
+      onclose={() => (youtube = null)}
+      onerror={fail}
+    />
+  {/if}
 
   {#if splitting !== null}
     <SplitEditor

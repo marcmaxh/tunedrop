@@ -22,6 +22,7 @@ pub mod settings;
 pub mod split;
 pub mod staging;
 pub mod tags;
+pub mod youtube;
 
 /// Identifies Tunedrop to web services such as MusicBrainz.
 pub const USER_AGENT: &str =

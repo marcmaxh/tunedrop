@@ -16,6 +16,8 @@ pub struct Settings {
     pub save_folder: Option<PathBuf>,
     /// The "Automatically Add to iTunes" folder, chosen by the user.
     pub itunes_folder: Option<PathBuf>,
+    /// Where YouTube downloads go (default: the save folder's "YouTube" subfolder).
+    pub youtube_folder: Option<PathBuf>,
     /// "Add to iTunes" switched on/off for built-in profiles (which are not stored).
     pub destination_overrides: std::collections::BTreeMap<String, Option<Destination>>,
 }
@@ -27,6 +29,7 @@ impl Default for Settings {
             default_profile: "mp3-best".into(),
             save_folder: None,
             itunes_folder: None,
+            youtube_folder: None,
             destination_overrides: Default::default(),
         }
     }

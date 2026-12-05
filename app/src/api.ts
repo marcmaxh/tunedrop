@@ -141,6 +141,23 @@ export type Review = {
   lookup: LookupState
 }
 
+export type YtKind = 'video' | 'playlist' | 'album' | 'channel' | 'search'
+export type YtChoice = 'aac' | 'best'
+export type YtEntry = { id: string; url: string; title: string; duration: number | null; channel: string | null }
+export type YtFound = {
+  kind: YtKind
+  title: string
+  channel: string | null
+  entries: YtEntry[]
+  offers: { choice: YtChoice; kbps: number | null }[]
+  select_all: boolean
+}
+export type YtEvent =
+  | { type: 'progress'; id: string; fraction: number }
+  | { type: 'done'; id: string }
+  | { type: 'failed'; id: string; message: Message }
+export type YtResult = { music: Music; done: number; failed: [string, Message][]; cancelled: boolean }
+
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -178,6 +195,24 @@ export const api = {
   splitApply: (trackId: number, songs: Song[]) => call<Music>('split_apply', { trackId, songs }),
   splitDisable: (trackId: number) => call<Music>('split_disable', { trackId }),
   splitPreview: (trackId: number, at: number) => call<string>('split_preview', { trackId, at }),
+  youtubeInspect: (input: string) => call<YtFound>('youtube_inspect', { input }),
+  youtubeDownload: (ids: string[], choice: YtChoice) => call<YtResult>('youtube_download', { ids, choice }),
+  youtubeCancel: () => call<void>('youtube_cancel'),
+}
+
+/** YouTube download progress and one-time setup steps. */
+export async function onYoutube(onEvent: (e: YtEvent) => void, onSetup: (step: string) => void) {
+  if (!inTauri) {
+    ;(window as any).__mockYt = onEvent
+    return () => {}
+  }
+  const { listen } = await import('@tauri-apps/api/event')
+  const a = await listen<YtEvent>('youtube', (e) => onEvent(e.payload))
+  const b = await listen<string>('youtube-setup', (e) => onSetup(e.payload))
+  return () => {
+    a()
+    b()
+  }
 }
 
 /** Fired when an album lookup finishes (or details were applied). */

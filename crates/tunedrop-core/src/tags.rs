@@ -172,6 +172,11 @@ fn tag_type_for(format: OutputFormat) -> TagType {
     }
 }
 
+/// Ogg Opus / Vorbis files: the same Vorbis comments as FLAC.
+pub fn write_vorbis(path: &Path, tags: &TagSet, cover: Option<&Cover>) -> Result<()> {
+    write(path, OutputFormat::Flac, tags, cover)
+}
+
 /// Writes tags and cover to a finished output file. MP3 gets ID3v2.3, which
 /// iTunes and older players read reliably.
 pub fn write(path: &Path, format: OutputFormat, tags: &TagSet, cover: Option<&Cover>) -> Result<()> {

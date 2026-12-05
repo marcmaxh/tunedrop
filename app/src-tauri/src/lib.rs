@@ -6,6 +6,7 @@ mod lookup;
 mod platform;
 mod splits;
 mod view;
+mod youtube;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +24,8 @@ pub struct Paths {
     pub logs: PathBuf,
     pub default_save: PathBuf,
     pub music_dir: PathBuf,
+    /// yt-dlp and Deno, downloaded on first use.
+    pub tools: PathBuf,
 }
 
 #[derive(Default)]
@@ -45,6 +48,9 @@ pub struct Inner {
     pub reviewed: std::collections::HashSet<String>,
     /// Albums in one file: where to split, per file.
     pub splits: std::collections::HashMap<PathBuf, splits::SplitState>,
+    /// The last YouTube lookup, and a running YouTube job.
+    pub yt_found: Option<tunedrop_core::youtube::Found>,
+    pub yt_running: Option<CancellationToken>,
     /// Cover thumbnails of MusicBrainz releases (data URLs), per release id.
     pub release_thumbs: std::collections::HashMap<String, Option<String>>,
 }
@@ -118,6 +124,7 @@ pub fn run() {
                 logs,
                 default_save: platform::default_save_folder(path.audio_dir().ok(), path.home_dir().ok()),
                 music_dir: path.audio_dir().or_else(|_| path.home_dir().map(|h| h.join("Music"))).unwrap_or_default(),
+                tools: path.app_local_data_dir()?.join("tools"),
             };
             let settings = Settings::load(&paths.settings);
             let tools = Tools::locate().map_err(|e| e.detail);
@@ -157,6 +164,9 @@ pub fn run() {
             splits::split_apply,
             splits::split_disable,
             splits::split_preview,
+            youtube::youtube_inspect,
+            youtube::youtube_download,
+            youtube::youtube_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunedrop");

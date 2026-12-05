@@ -118,6 +118,22 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
       await sleep(500)
       return { source: 'silence', reliable: false, duration: 3720, songs: [
         { start: 0, title: null, duration: 0 }, { start: 412.75, title: null, duration: 0 }, { start: 901.25, title: null, duration: 0 } ] }
+    case 'youtube_inspect':
+      await sleep(700)
+      return {
+        kind: 'album', title: 'Lost Tapes 1974', channel: 'Kalle Ruuskanen', select_all: true,
+        offers: [{ choice: 'aac', kbps: null }, { choice: 'best', kbps: null }],
+        entries: ['Iltalaulu', 'Satama', 'Pohjoinen tuuli', 'Kesäyö'].map((title, i) => ({ id: `v${i}`, url: '', title, duration: 180 + i * 37, channel: 'Kalle Ruuskanen' })),
+      }
+    case 'youtube_download': {
+      const ids = args.ids as string[]
+      for (const id of ids) {
+        for (let f = 0.2; f <= 1; f += 0.2) { await sleep(80); (window as any).__mockYt?.({ type: 'progress', id, fraction: f }) }
+        ;(window as any).__mockYt?.({ type: 'done', id })
+      }
+      current = sample
+      return { music: current, done: ids.length, failed: [], cancelled: false }
+    }
     case 'review':
       return reviewSample
     case 'release_cover':
