@@ -323,7 +323,7 @@ async fn run_job(
                 std::fs::copy(&job.source.path, &tmp)
                     .map_err(|e| CoreError::new("error.cannot_write", e.to_string()))?;
             } else {
-                encode::remux(tools, &job.source.path, ext, &tmp, cancel).await?;
+                encode::remux(tools, &job.source.path, ext, job.source.audio.sample_rate, &tmp, cancel).await?;
             }
             on_event(Event::Progress { id: job.id, fraction: 0.9 });
         }

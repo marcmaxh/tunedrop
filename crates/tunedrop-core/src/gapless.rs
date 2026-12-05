@@ -91,7 +91,9 @@ pub fn parse_mp4(data: &[u8]) -> Option<Gapless> {
         }
         let (media_scale, media_duration) = header_times(child(mdia, b"mdhd")?)?;
         let (segment, media_time) = first_edit(child(child(trak, b"edts")?, b"elst")?)?;
-        if media_time < 0 || movie_scale == 0 {
+        // A coarser movie timescale (FFmpeg used milliseconds before 9.x)
+        // can't give exact sample counts; a wrong iTunSMPB is worse than none.
+        if media_time < 0 || movie_scale != media_scale {
             return None;
         }
         let samples = segment * media_scale / movie_scale;
@@ -120,7 +122,7 @@ mod tests {
     #[test]
     fn reads_edit_list_into_itunsmpb() {
         let mut mvhd = vec![0u8; 20];
-        mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd[12..16].copy_from_slice(&44_100u32.to_be_bytes());
         let mut mdhd = vec![0u8; 20];
         mdhd[12..16].copy_from_slice(&44_100u32.to_be_bytes());
         mdhd[16..20].copy_from_slice(&(445u32 * 1024).to_be_bytes());
@@ -128,7 +130,7 @@ mod tests {
         hdlr[8..12].copy_from_slice(b"soun");
         let mut elst = vec![0u8; 8];
         elst[4..8].copy_from_slice(&1u32.to_be_bytes());
-        elst.extend_from_slice(&10_300u32.to_be_bytes()); // 10.3 s in movie timescale
+        elst.extend_from_slice(&454_230u32.to_be_bytes()); // 10.3 s in movie timescale
         elst.extend_from_slice(&1024u32.to_be_bytes());
         elst.extend_from_slice(&0x0001_0000u32.to_be_bytes());
         let mdia = [bn(b"hdlr", &hdlr), bn(b"mdhd", &mdhd)].concat();
@@ -139,6 +141,26 @@ mod tests {
         assert_eq!(g, Gapless { priming: 1024, padding: 445 * 1024 - 1024 - 454_230, samples: 454_230 });
         assert!(g.itunsmpb().starts_with(" 00000000 00000400 "));
         assert!(g.itunsmpb().contains("000000000006EE56"));
+    }
+
+    #[test]
+    fn coarse_timescale_gives_no_tag() {
+        let mut mvhd = vec![0u8; 20];
+        mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        let mut mdhd = vec![0u8; 20];
+        mdhd[12..16].copy_from_slice(&44_100u32.to_be_bytes());
+        mdhd[16..20].copy_from_slice(&(445u32 * 1024).to_be_bytes());
+        let mut hdlr = vec![0u8; 12];
+        hdlr[8..12].copy_from_slice(b"soun");
+        let mut elst = vec![0u8; 8];
+        elst[4..8].copy_from_slice(&1u32.to_be_bytes());
+        elst.extend_from_slice(&10_300u32.to_be_bytes());
+        elst.extend_from_slice(&1024u32.to_be_bytes());
+        elst.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        let mdia = [bn(b"hdlr", &hdlr), bn(b"mdhd", &mdhd)].concat();
+        let trak = [bn(b"edts", &bn(b"elst", &elst)), bn(b"mdia", &mdia)].concat();
+        let moov = [bn(b"mvhd", &mvhd), bn(b"trak", &trak)].concat();
+        assert!(parse_mp4(&bn(b"moov", &moov)).is_none());
     }
 
     #[test]

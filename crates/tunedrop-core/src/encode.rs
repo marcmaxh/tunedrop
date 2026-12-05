@@ -116,12 +116,22 @@ pub fn ffmpeg_args(
                 push("-b:a");
                 push(&format!("{k}k"));
             }
-            for s in ["-movflags", "+faststart", "-f", "ipod"] {
+            // Sample-exact edit list (gapless), whatever FFmpeg's default timescale.
+            for s in ["-movie_timescale", &spec.sample_rate.to_string(), "-movflags", "+faststart", "-f", "ipod"] {
                 push(s);
             }
         }
         OutputFormat::Alac => {
-            for s in ["-c:a", "alac", "-movflags", "+faststart", "-f", "ipod"] {
+            for s in [
+                "-c:a",
+                "alac",
+                "-movie_timescale",
+                &spec.sample_rate.to_string(),
+                "-movflags",
+                "+faststart",
+                "-f",
+                "ipod",
+            ] {
                 push(s);
             }
         }
@@ -186,14 +196,21 @@ pub async fn encode(
 }
 
 /// Rewraps MP3/AAC audio unchanged into the container iTunes expects.
-pub async fn remux(tools: &Tools, input: &Path, ext: &str, output: &Path, cancel: &CancellationToken) -> Result<()> {
+pub async fn remux(
+    tools: &Tools,
+    input: &Path,
+    ext: &str,
+    sample_rate: u32,
+    output: &Path,
+    cancel: &CancellationToken,
+) -> Result<()> {
     let mut cmd = tools.ffmpeg_cmd();
     cmd.args(["-v", "error", "-i"]).arg(input);
     cmd.args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "copy", "-fflags", "+bitexact"]);
     if ext == "mp3" {
         cmd.args(["-id3v2_version", "0", "-f", "mp3"]);
     } else {
-        cmd.args(["-movflags", "+faststart", "-f", "ipod"]);
+        cmd.args(["-movie_timescale", &sample_rate.to_string(), "-movflags", "+faststart", "-f", "ipod"]);
     }
     cmd.arg(output);
     ffmpeg::run(cmd, cancel).await.map(|_| ())
