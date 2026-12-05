@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Must match the FFmpeg release bundled with the app.
+  FFMPEG_BRANCH: "9.1"
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Install FFmpeg (Windows, BtbN GPL build — the one we bundle)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download latest -R BtbN/FFmpeg-Builds -p "ffmpeg-n${FFMPEG_BRANCH}-*-win64-gpl-${FFMPEG_BRANCH}.zip" -O ffmpeg.zip
+          7z x -offmpeg ffmpeg.zip > /dev/null
+          BIN=$(cygpath -w "$(dirname "$(find "$PWD/ffmpeg" -name ffmpeg.exe | head -1)")")
+          echo "TUNEDROP_FFMPEG_DIR=$BIN" >> "$GITHUB_ENV"
+          echo "$BIN" >> "$GITHUB_PATH"
+
+      - name: Check FFmpeg has what Tunedrop needs
+        shell: bash
+        run: |
+          ffmpeg -hide_banner -version | head -1
+          for lib in libmp3lame libsoxr; do
+            ffmpeg -hide_banner -buildconf | grep -q -- "--enable-$lib" || { echo "::error::FFmpeg lacks $lib"; exit 1; }
+          done
+          for dec in dsd_lsbf_planar dsd_msbf dst; do
+            ffmpeg -hide_banner -decoders | grep -qw "$dec" || { echo "::error::FFmpeg lacks decoder $dec"; exit 1; }
+          done
+
+      # Long paths are deliberately NOT enabled: tests must pass with Windows defaults.
+
+      - name: Format
+        if: runner.os == 'Linux'
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace

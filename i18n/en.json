@@ -1,0 +1,38 @@
+{
+  "quality.cd": "CD quality",
+  "quality.hires": "High resolution",
+  "quality.dsd": "High resolution (DSD)",
+  "quality.compressed": "Compressed, {kbps} kbps",
+  "quality.compressed_unknown": "Compressed",
+
+  "plan.cbr": "{format} {kbps} kbps",
+  "plan.vbr": "MP3 {preset}",
+  "plan.capped": "{kbps} kbps (limit of the original)",
+  "plan.lossless": "{format}, {depth}-bit / {khz} kHz",
+  "plan.keep": "Kept as it is ({kbps} kbps). Converting would not make it sound better.",
+  "plan.keep_unknown": "Kept as it is. Converting would not make it sound better.",
+  "plan.refuse_lossy_to_lossless": "This song is already compressed, so a lossless format would only make the file bigger without sounding better.",
+
+  "note.downmix": "Surround sound will be mixed down to stereo.",
+  "note.lossy_to_lossy": "Converting from one compressed format to another always loses a little quality, whatever the setting.",
+  "note.unknown_bitrate": "The quality of the original could not be read, so the chosen setting is used as is.",
+  "note.unknown_codec": "This file type is unusual. It will be converted if possible.",
+  "note.kept_format": "Kept as {format}, which iTunes plays directly.",
+  "note.dsd": "DSD audio is converted to normal digital audio at {khz} kHz.",
+  "note.dsd_gain": "Made {db} dB louder for the whole album, as DSD recordings are often quiet.",
+  "note.no_cover": "No cover picture found.",
+  "note.cover_unreadable": "The cover picture could not be read and was left out.",
+
+  "error.probe_failed": "This file could not be read. It may be damaged or not a music file.",
+  "error.no_audio": "This file has no music in it.",
+  "error.convert_failed": "Converting this song failed. Try again, or use \"Save report for Marc\".",
+  "error.tag_failed": "The song was converted, but its details (title, artist, cover) could not be saved.",
+  "error.output_exists": "A song with this name is already in the destination folder.",
+  "error.cannot_write": "Could not save to the destination folder. Check that the drive is connected and has free space.",
+  "error.ffmpeg_missing": "A part of Tunedrop is missing. Please reinstall Tunedrop.",
+  "error.cancelled": "Cancelled.",
+
+  "result.done": "Done",
+  "result.skipped_exists": "Skipped: already there",
+  "result.refused": "Skipped"
+}

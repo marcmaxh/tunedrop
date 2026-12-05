@@ -1,0 +1,19 @@
+//! Tunedrop core: detection, quality rules, conversion and tagging.
+//! No UI dependency; everything here can be tested without a window.
+
+pub mod audio;
+pub mod batch;
+pub mod encode;
+pub mod error;
+pub mod ffmpeg;
+pub mod message;
+pub mod paths;
+pub mod probe;
+pub mod profile;
+pub mod quality;
+pub mod staging;
+pub mod tags;
+
+/// Identifies Tunedrop to web services such as MusicBrainz.
+pub const USER_AGENT: &str =
+    concat!("Tunedrop/", env!("CARGO_PKG_VERSION"), " ( https://github.com/marcmaxh/tunedrop )");
