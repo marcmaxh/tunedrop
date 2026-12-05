@@ -1,0 +1,239 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { api, onConvertEvent, onDrop, pickFiles, pickFolder, pickReportPath, type AppInfo, type Music, type Preview, type Summary, type OnConflict, type ConvertEvent } from './api'
+  import { t, tm, type Message } from './i18n'
+  import DropZone from './lib/DropZone.svelte'
+  import AlbumCard from './lib/AlbumCard.svelte'
+  import ConvertPanel from './lib/ConvertPanel.svelte'
+  import Progress from './lib/Progress.svelte'
+  import Result from './lib/Result.svelte'
+  import Advanced from './lib/Advanced.svelte'
+  import UpdateBanner from './lib/UpdateBanner.svelte'
+
+  type Stage = 'music' | 'converting' | 'done'
+
+  let info = $state<AppInfo | null>(null)
+  let music = $state<Music>({ albums: [], problems: [], track_count: 0 })
+  let stage = $state<Stage>('music')
+  let reading = $state(false)
+  let hover = $state(false)
+  let selected = $state('')
+  let preview = $state<Preview | null>(null)
+  let error = $state<Message | null>(null)
+  let notice = $state<string | null>(null)
+  let showAdvanced = $state(false)
+
+  // Conversion progress
+  let fractions = $state<Record<number, number>>({})
+  let finished = $state(0)
+  let analysing = $state(false)
+  let cancelling = $state(false)
+  let summary = $state<Summary | null>(null)
+
+  const hasMusic = $derived(music.track_count > 0)
+  const defaultProfile = $derived(info?.profiles.find((p) => p.is_default) ?? info?.profiles[0])
+
+  function fail(e: unknown) {
+    error = typeof e === 'object' && e && 'key' in e ? (e as Message) : { key: 'error.convert_failed' }
+    console.error(e)
+  }
+
+  async function add(paths: string[]) {
+    if (!paths.length || stage === 'converting') return
+    if (stage === 'done') await startOver()
+    reading = true
+    error = null
+    try {
+      music = await api.addPaths(paths)
+    } catch (e) {
+      fail(e)
+    } finally {
+      reading = false
+    }
+  }
+
+  async function startOver() {
+    music = await api.clear()
+    stage = 'music'
+    summary = null
+    preview = null
+    selected = defaultProfile?.id ?? ''
+  }
+
+  async function removeAlbum(ids: number[]) {
+    music = await api.removeAlbum(ids)
+  }
+
+  async function refreshPreview() {
+    if (!hasMusic || !selected) {
+      preview = null
+      return
+    }
+    try {
+      preview = await api.preview(selected)
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  $effect(() => {
+    // Re-plan whenever the music, the chosen profile or the profiles change.
+    void music
+    void selected
+    void info
+    refreshPreview()
+  })
+
+  function onEvent(e: ConvertEvent) {
+    if (e.type === 'analysing') analysing = true
+    else if (e.type === 'started') analysing = false
+    else if (e.type === 'progress') fractions[e.id] = e.fraction
+    else if (e.type === 'finished') {
+      fractions[e.id] = 1
+      finished += 1
+    }
+  }
+
+  async function convert(onConflict: OnConflict) {
+    if (!selected) return
+    stage = 'converting'
+    fractions = {}
+    finished = 0
+    analysing = false
+    cancelling = false
+    error = null
+    try {
+      summary = await api.convert(selected, onConflict)
+      stage = 'done'
+    } catch (e) {
+      fail(e)
+      stage = 'music'
+    }
+  }
+
+  async function cancel() {
+    cancelling = true
+    await api.cancel()
+  }
+
+  async function saveReport() {
+    const path = await pickReportPath(t('ui.report_file'))
+    if (!path) return
+    try {
+      await api.saveReport(path)
+      notice = t('ui.report_saved')
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  async function changeFolder() {
+    const f = await pickFolder()
+    if (!f) return
+    try {
+      setInfo(await api.setSaveFolder(f))
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  function setInfo(i: AppInfo) {
+    info = i
+    if (!i.profiles.some((p) => p.id === selected)) selected = i.profiles.find((p) => p.is_default)?.id ?? i.profiles[0].id
+  }
+
+  onMount(() => {
+    let unlisten: (() => void)[] = []
+    ;(async () => {
+      const i = await api.appInfo()
+      setInfo(i)
+      selected = i.profiles.find((p) => p.is_default)?.id ?? i.profiles[0].id
+      music = i.music
+      if (!i.ffmpeg_ok) error = { key: 'error.ffmpeg_missing' }
+      unlisten.push(await onConvertEvent(onEvent))
+      unlisten.push(await onDrop({ hover: (on) => (hover = on), drop: add }))
+    })()
+    return () => unlisten.forEach((u) => u())
+  })
+</script>
+
+<main class:hover>
+  <UpdateBanner busy={stage === 'converting'} />
+
+  {#if error}
+    <div class="error" role="alert">
+      <span>{tm(error)}</span>
+      <button class="link" onclick={() => (error = null)}>✕</button>
+    </div>
+  {/if}
+  {#if notice}
+    <div class="notice" role="status">
+      <span>{notice}</span>
+      <button class="link" onclick={() => (notice = null)}>✕</button>
+    </div>
+  {/if}
+
+  {#if stage === 'converting'}
+    <Progress total={music.track_count} {finished} {fractions} {analysing} {cancelling} oncancel={cancel} />
+  {:else if stage === 'done' && summary}
+    <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
+  {:else if !hasMusic}
+    <DropZone {reading} {hover} onpick={async (folder) => add(await pickFiles(folder))} />
+  {:else}
+    <section class="music">
+      <header class="row">
+        <h1>{music.albums.length === 1 ? music.albums[0].title : t('ui.songs', { count: music.track_count })}</h1>
+        <div class="spacer"></div>
+        <button class="secondary" onclick={async () => add(await pickFiles(false))} disabled={reading}>{t('ui.add_more')}</button>
+        <button class="secondary" onclick={startOver} disabled={reading}>{t('ui.start_over')}</button>
+      </header>
+
+      {#if reading}<p class="muted">{t('ui.reading')}</p>{/if}
+
+      <div class="scroll">
+        {#each music.albums as album (album.id)}
+          <AlbumCard {album} plan={preview} onremove={() => removeAlbum(album.tracks.map((tr) => tr.id))} />
+        {/each}
+
+        {#if preview && preview.notes.length}
+          <div class="attention">
+            <p><b>{t('ui.attention')}</b></p>
+            <ul>{#each preview.notes as n}<li>{tm(n)}</li>{/each}</ul>
+          </div>
+        {/if}
+
+        {#if music.problems.length}
+          <div class="attention">
+            <p>{t('ui.unreadable')}</p>
+            <ul>{#each music.problems as p}<li><b>{p.file}</b> — {tm(p.message)}</li>{/each}</ul>
+          </div>
+        {/if}
+      </div>
+    </section>
+
+    {#if info}
+      <ConvertPanel
+        {info}
+        {preview}
+        bind:selected
+        disabled={reading}
+        onconvert={convert}
+        onadvanced={() => (showAdvanced = true)}
+        onfolder={changeFolder}
+      />
+    {/if}
+  {/if}
+
+  <footer class="row">
+    <button class="link" onclick={saveReport}>{t('ui.save_report')}</button>
+    <div class="spacer"></div>
+    {#if stage === 'music' && !hasMusic}
+      <button class="link" onclick={() => (showAdvanced = true)}>{t('ui.advanced')}</button>
+    {/if}
+    {#if info}<span class="muted small">{t('ui.version', { version: info.version })}</span>{/if}
+  </footer>
+
+  {#if showAdvanced && info}
+    <Advanced {info} onclose={() => (showAdvanced = false)} onchange={setInfo} onerror={fail} />
+  {/if}
+</main>

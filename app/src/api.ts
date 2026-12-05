@@ -1,0 +1,165 @@
+// Typed calls into the Rust backend. Outside Tauri (plain browser, for
+// development and screenshots) a small mock stands in.
+import type { Message } from './i18n'
+
+export type OutputFormat = 'mp3' | 'aac' | 'alac' | 'flac' | 'wav' | 'aiff'
+export type Quality =
+  | { type: 'cbr'; value: number }
+  | { type: 'vbr'; value: 'v0' | 'v2' }
+  | { type: 'lossless'; value: 'match_source' | 'cd_quality' }
+export type Target = {
+  format: OutputFormat
+  quality: Quality
+  advanced: { flac_compression: number; dsd_high_rate: boolean }
+}
+export type Destination = { type: 'itunes' } | { type: 'folder'; path: string }
+export type Profile = {
+  id: string
+  name: string
+  built_in: boolean
+  target: Target
+  destination: Destination | null
+  is_default: boolean
+}
+export type Track = {
+  id: number
+  title: string
+  artist: string | null
+  number: number | null
+  disc: number | null
+  duration: number
+  quality: Message
+  file: string
+}
+export type Album = {
+  id: number
+  title: string
+  artist: string | null
+  year: number | null
+  folder: string
+  quality: Message | null
+  tracks: Track[]
+  missing_tags: boolean
+}
+export type Music = {
+  albums: Album[]
+  problems: { file: string; path: string; message: Message }[]
+  track_count: number
+}
+export type AppInfo = {
+  version: string
+  itunes_supported: boolean
+  profiles: Profile[]
+  save_folder: string
+  itunes_folder: string | null
+  music: Music
+  ffmpeg_ok: boolean
+}
+export type DestinationView =
+  | { type: 'itunes'; path: string }
+  | { type: 'itunes_not_set'; fallback: string }
+  | { type: 'folder'; path: string }
+export type Preview = {
+  tracks: { id: number; summary: Message; notes: Message[]; refused: boolean; conflict: boolean }[]
+  notes: Message[]
+  refused: number
+  conflicts: number
+  destination: DestinationView
+}
+export type OnConflict = 'skip' | 'keep_both' | 'replace'
+export type Outcome =
+  | { type: 'done'; path: string; notes: Message[] }
+  | { type: 'skipped'; reason: Message }
+  | { type: 'failed'; error: Message; detail: string }
+  | { type: 'cancelled' }
+export type ConvertEvent =
+  | { type: 'analysing'; id: number }
+  | { type: 'started'; id: number }
+  | { type: 'progress'; id: number; fraction: number }
+  | { type: 'finished'; id: number; outcome: Outcome }
+export type Summary = {
+  done: number
+  failed: number
+  skipped: number
+  cancelled: boolean
+  folder: string
+  failures: { file: string; message: Message }[]
+}
+
+export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!inTauri) return (await import('./mock')).mock(cmd, args) as Promise<T>
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(cmd, args)
+}
+
+export const api = {
+  appInfo: () => call<AppInfo>('app_info'),
+  addPaths: (paths: string[]) => call<Music>('add_paths', { paths }),
+  removeAlbum: (trackIds: number[]) => call<Music>('remove_album', { trackIds }),
+  clear: () => call<Music>('clear'),
+  albumCover: (trackId: number) => call<string | null>('album_cover', { trackId }),
+  preview: (profileId: string) => call<Preview>('preview', { profileId }),
+  convert: (profileId: string, onConflict: OnConflict) => call<Summary>('convert', { profileId, onConflict }),
+  cancel: () => call<void>('cancel'),
+  openFolder: (path: string) => call<void>('open_folder', { path }),
+  saveProfile: (profile: { name: string; target: Target; destination: Destination | null }) =>
+    call<AppInfo>('save_profile', { profile }),
+  renameProfile: (id: string, name: string) => call<AppInfo>('rename_profile', { id, name }),
+  deleteProfile: (id: string) => call<AppInfo>('delete_profile', { id }),
+  setDefaultProfile: (id: string) => call<AppInfo>('set_default_profile', { id }),
+  setSaveFolder: (path: string) => call<AppInfo>('set_save_folder', { path }),
+  saveReport: (path: string) => call<void>('save_report', { path }),
+}
+
+export async function onConvertEvent(handler: (e: ConvertEvent) => void): Promise<() => void> {
+  if (!inTauri) {
+    ;(window as any).__mockConvert = handler
+    return () => {}
+  }
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen<ConvertEvent>('convert', (e) => handler(e.payload))
+}
+
+/** Native drag & drop: real file paths, plus hover state. */
+export async function onDrop(handlers: { hover: (on: boolean) => void; drop: (paths: string[]) => void }) {
+  if (!inTauri) return () => {}
+  const { getCurrentWebview } = await import('@tauri-apps/api/webview')
+  return getCurrentWebview().onDragDropEvent((e) => {
+    const p = e.payload
+    if (p.type === 'enter' || p.type === 'over') handlers.hover(true)
+    else if (p.type === 'leave') handlers.hover(false)
+    else if (p.type === 'drop') {
+      handlers.hover(false)
+      if (p.paths.length) handlers.drop(p.paths)
+    }
+  })
+}
+
+export async function pickFiles(folder: boolean): Promise<string[]> {
+  if (!inTauri) return ['/music/Album']
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const r = await open({ multiple: !folder, directory: folder })
+  if (!r) return []
+  return Array.isArray(r) ? r : [r]
+}
+
+export async function pickFolder(): Promise<string | null> {
+  if (!inTauri) return null
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const r = await open({ directory: true })
+  return typeof r === 'string' ? r : null
+}
+
+export async function pickReportPath(name: string): Promise<string | null> {
+  if (!inTauri) return null
+  const { save } = await import('@tauri-apps/plugin-dialog')
+  return save({ defaultPath: `${name}.zip`, filters: [{ name: 'Zip', extensions: ['zip'] }] })
+}
+
+export async function confirmDialog(text: string): Promise<boolean> {
+  if (!inTauri) return window.confirm(text)
+  const { ask } = await import('@tauri-apps/plugin-dialog')
+  return ask(text, { title: 'Tunedrop', kind: 'warning' })
+}

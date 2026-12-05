@@ -1,0 +1,47 @@
+# Manual checklist for Dad's PC
+
+Things only a real Windows PC with iTunes can prove. Tick them off once per
+milestone (and after FFmpeg or Tauri upgrades).
+
+## Installer (milestone 2)
+
+- [ ] Download `Tunedrop_…_x64-setup.exe` from the latest release.
+- [ ] Windows shows "Windows protected your PC" → **More info → Run anyway** works.
+- [ ] Installs without an administrator prompt; a Start menu entry appears.
+- [ ] Tunedrop opens in under ~2 seconds, no black console window at any point.
+- [ ] Text is large and sharp at his display scaling (check Settings → Display → Scale).
+- [ ] Opening Tunedrop a second time just brings the first window to the front.
+
+## Adding music
+
+- [ ] Drag an album folder from Explorer onto the window: it highlights, then shows the album with cover.
+- [ ] Drag a few loose files; drag a folder of folders.
+- [ ] "Choose songs…" and "Choose a folder…" work.
+- [ ] An album with accents or odd characters in names (é, ø, :, ?) shows correctly.
+- [ ] A non-music file mixed in shows up under "could not be read", the rest still works.
+
+## Converting
+
+- [ ] One click on **Convert** (MP3 best) finishes; **Open folder** opens Explorer at the album.
+- [ ] Files play in Windows Media Player; titles, track numbers and cover are right.
+- [ ] Cancel half-way: no half-finished files left in the folder.
+- [ ] Convert the same album again: Tunedrop asks what to do with songs that are already there.
+- [ ] An MP3 album with the default choice is "Kept as it is" (no bigger files).
+- [ ] Apple Lossless from a hi-res FLAC: plays in iTunes.
+
+## Updates
+
+- [ ] Publish a newer release; within a minute of starting, "A new version of Tunedrop is ready" appears.
+- [ ] **Update now** installs and restarts Tunedrop (note whether Windows shows any warning).
+
+## Report
+
+- [ ] **Save report for Marc** saves a zip (no music inside) that contains logs and file details.
+
+## iTunes (milestone 3)
+
+- [ ] Choose the "Automatically Add to iTunes" folder once; it's remembered.
+- [ ] Converted songs appear in iTunes with cover, album artist, track/disc numbers.
+- [ ] Sync to iPhone: covers and album grouping correct on the phone.
+- [ ] With iTunes closed: songs appear next time iTunes opens.
+- [ ] A gapless/continuous album plays without gaps or clicks in iTunes.

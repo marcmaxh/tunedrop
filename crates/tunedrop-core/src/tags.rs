@@ -131,6 +131,16 @@ impl Cover {
     }
 }
 
+/// A small JPEG thumbnail (for the Check screen).
+pub fn thumbnail(bytes: &[u8], px: u32) -> Result<Vec<u8>> {
+    let img = image::load_from_memory(bytes).map_err(|e| CoreError::new("note.cover_unreadable", e.to_string()))?;
+    let rgb = img.thumbnail(px, px).to_rgb8();
+    let mut out = Vec::new();
+    let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(Cursor::new(&mut out), 85);
+    rgb.write_with_encoder(enc).map_err(|e| CoreError::new("note.cover_unreadable", e.to_string()))?;
+    Ok(out)
+}
+
 fn tag_type_for(format: OutputFormat) -> TagType {
     match format {
         OutputFormat::Mp3 | OutputFormat::Aiff | OutputFormat::Wav => TagType::Id3v2,

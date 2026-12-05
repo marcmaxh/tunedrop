@@ -4,8 +4,8 @@ A simple music converter for Windows: drop albums in, click once, and find
 correctly tagged songs in iTunes. Built for one person who should never have to
 learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 
-> Status: **Milestone 1** — detection, quality rules and conversion as a tested
-> command-line core. The desktop app comes in Milestone 2.
+> Status: **Milestone 2** — desktop app (Tauri + Svelte), profiles, Windows
+> installer with automatic updates. iTunes auto-add comes in Milestone 3.
 
 ## What it does
 
@@ -30,6 +30,8 @@ learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 |---|---|
 | `crates/tunedrop-core` | All logic. No UI dependency. |
 | `crates/tunedrop-cli` | Command-line front end for development and debugging. |
+| `app/` | Desktop app: Svelte UI (`app/src`) and Tauri shell (`app/src-tauri`). |
+| `docs/` | [Release steps](docs/RELEASING.md), [manual checklist](docs/CHECKLIST.md). |
 | `i18n/en.json` | Every user-facing string. |
 
 ## Development
@@ -48,6 +50,14 @@ cargo run -p tunedrop-cli -- convert -p alac -o /tmp/out ~/Music/SomeAlbum   # A
 Profiles: `mp3-best` (default), `apple-lossless`, `mp3-smaller`, or `mp3-320`,
 `mp3-v0`, `mp3-v2`, `mp3-192`, `mp3-128`, `aac-256`, `aac-192`, `aac-128`,
 `alac`, `alac-cd`, `flac`, `flac-cd`, `wav`, `wav-cd`, `aiff`, `aiff-cd`.
+
+Desktop app (Linux needs `webkit2gtk-4.1`):
+
+```sh
+cd app && npm install
+npx tauri dev          # app with hot reload
+npm run dev            # UI only, in a browser, with a mock backend
+```
 
 CI runs the tests on Linux and on Windows with the same BtbN FFmpeg 9.1 build
 that will be bundled with the app.

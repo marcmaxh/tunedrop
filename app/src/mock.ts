@@ -1,0 +1,101 @@
+// Stand-in backend for running the UI in a normal browser (development,
+// screenshots). Never used inside the real app.
+import type { AppInfo, Music, Preview, Profile, Summary } from './api'
+
+const builtIns: Profile[] = [
+  { id: 'mp3-best', name: 'MP3 best (320)', built_in: true, is_default: true, destination: { type: 'itunes' },
+    target: { format: 'mp3', quality: { type: 'cbr', value: 320 }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
+  { id: 'apple-lossless', name: 'Apple Lossless', built_in: true, is_default: false, destination: { type: 'itunes' },
+    target: { format: 'alac', quality: { type: 'lossless', value: 'match_source' }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
+  { id: 'mp3-smaller', name: 'MP3 smaller (V2)', built_in: true, is_default: false, destination: { type: 'itunes' },
+    target: { format: 'mp3', quality: { type: 'vbr', value: 'v2' }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
+]
+
+const cd = { key: 'quality.cd' }
+const music: Music = {
+  track_count: 0,
+  problems: [],
+  albums: [],
+}
+
+const sample: Music = {
+  track_count: 7,
+  problems: [{ file: 'scan.flac', path: '/music/scan.flac', message: { key: 'error.probe_failed' } }],
+  albums: [
+    {
+      id: 0, title: 'Kind of Blue', artist: 'Miles Davis', year: 1959, folder: '/music/Kind of Blue', quality: cd, missing_tags: false,
+      tracks: ['So What', 'Freddie Freeloader', 'Blue in Green', 'All Blues', 'Flamenco Sketches'].map((title, i) => ({
+        id: i, title, artist: 'Miles Davis', number: i + 1, disc: 1, duration: [562, 586, 337, 693, 566][i], quality: cd, file: `0${i + 1}.flac`,
+      })),
+    },
+    {
+      id: 5, title: 'Live at the Concertgebouw', artist: null, year: null, folder: '/music/Live', quality: { key: 'quality.hires' }, missing_tags: true,
+      tracks: [
+        { id: 5, title: 'Track 1', artist: null, number: null, disc: null, duration: 1312, quality: { key: 'quality.hires' }, file: 'Track 1.dsf' },
+        { id: 6, title: 'Track 2', artist: null, number: null, disc: null, duration: 1504, quality: { key: 'quality.hires' }, file: 'Track 2.dsf' },
+      ],
+    },
+  ],
+}
+
+let current = music
+let profiles = builtIns
+
+function info(): AppInfo {
+  return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: null, music: current, ffmpeg_ok: true }
+}
+
+function preview(): Preview {
+  const ids = current.albums.flatMap((a) => a.tracks.map((t) => t.id))
+  return {
+    tracks: ids.map((id) => ({ id, summary: { key: 'plan.cbr', params: { format: 'MP3', kbps: '320' } }, notes: [], refused: false, conflict: false })),
+    notes: ids.length > 5 ? [{ key: 'note.dsd', params: { khz: '44.1' } }] : [],
+    refused: 0,
+    conflicts: 0,
+    destination: { type: 'itunes_not_set', fallback: 'C:\\Users\\Dad\\Music\\Tunedrop' },
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export async function mock(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+  switch (cmd) {
+    case 'app_info':
+      return info()
+    case 'add_paths':
+      await sleep(600)
+      current = sample
+      return current
+    case 'clear':
+      current = music
+      return current
+    case 'remove_album':
+      current = { ...current, albums: current.albums.filter((a) => !a.tracks.some((t) => (args.trackIds as number[]).includes(t.id))) }
+      return current
+    case 'album_cover':
+      return args.trackId === 0
+        ? 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#1d3557"/><text x="120" y="135" font-size="28" fill="#f1faee" text-anchor="middle" font-family="sans-serif">Kind of Blue</text></svg>')
+        : null
+    case 'preview':
+      return preview()
+    case 'convert': {
+      const ids = current.albums.flatMap((a) => a.tracks.map((t) => t.id))
+      const emit = (window as any).__mockConvert
+      for (const id of ids) {
+        emit?.({ type: 'started', id })
+        for (let f = 0.25; f < 1; f += 0.25) {
+          await sleep(120)
+          emit?.({ type: 'progress', id, fraction: f })
+        }
+        emit?.({ type: 'finished', id, outcome: { type: 'done', path: '', notes: [] } })
+      }
+      const s: Summary = { done: ids.length, failed: 0, skipped: 0, cancelled: false, folder: 'C:\\Users\\Dad\\Music\\Tunedrop', failures: [] }
+      return s
+    }
+    case 'set_default_profile':
+      profiles = profiles.map((p) => ({ ...p, is_default: p.id === args.id }))
+      return info()
+    default:
+      return info()
+  }
+}

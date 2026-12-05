@@ -69,6 +69,18 @@ mod tests {
     }
 
     #[test]
+    fn every_placeholder_is_simple() {
+        // UI and core both render "{name}" placeholders; keep them plain words.
+        let table: BTreeMap<String, String> = serde_json::from_str(EN_JSON).unwrap();
+        for (k, v) in table {
+            for part in v.split('{').skip(1) {
+                let name = part.split('}').next().unwrap();
+                assert!(name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{k}: {{{name}}}");
+            }
+        }
+    }
+
+    #[test]
     fn english_catalog_parses() {
         assert!(Catalog::english().contains("quality.cd"));
     }

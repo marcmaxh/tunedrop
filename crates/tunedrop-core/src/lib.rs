@@ -1,6 +1,7 @@
 //! Tunedrop core: detection, quality rules, conversion and tagging.
 //! No UI dependency; everything here can be tested without a window.
 
+pub mod albums;
 pub mod audio;
 pub mod batch;
 pub mod encode;
@@ -11,6 +12,8 @@ pub mod paths;
 pub mod probe;
 pub mod profile;
 pub mod quality;
+pub mod report;
+pub mod settings;
 pub mod staging;
 pub mod tags;
 

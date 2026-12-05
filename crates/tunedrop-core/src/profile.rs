@@ -108,6 +108,7 @@ impl Default for Advanced {
 #[serde(rename_all = "snake_case", tag = "type", content = "path")]
 pub enum Destination {
     /// The "Automatically Add to iTunes" folder from settings.
+    #[serde(rename = "itunes")]
     ITunes,
     /// A folder, with `Artist/Album/01 Title` layout.
     Folder(PathBuf),

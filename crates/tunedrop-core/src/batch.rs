@@ -350,7 +350,7 @@ async fn verify_output(tools: &Tools, path: &Path, expected_secs: f64, cancel: &
 const COVER_FILES: &[&str] = &["cover", "folder", "front", "albumart", "album"];
 
 /// Embedded cover first, then an image file in the same folder.
-async fn find_cover(
+pub async fn find_cover(
     tools: &Tools,
     source: &Probed,
     cancel: &CancellationToken,

@@ -7,7 +7,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # Must match the FFmpeg release bundled with the app.
+  # Must match the FFmpeg release bundled with the app (see release.yml).
   FFMPEG_BRANCH: "9.1"
 
 jobs:
@@ -27,34 +27,34 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install FFmpeg (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: app/package-lock.json
 
-      - name: Install FFmpeg (Windows, BtbN GPL build — the one we bundle)
+      - name: Linux packages (FFmpeg, WebKitGTK for the app)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev
+          for lib in libmp3lame libsoxr; do ffmpeg -hide_banner -buildconf | grep -q -- "--enable-$lib"; done
+
+      - name: FFmpeg (Windows, the build we bundle)
         if: runner.os == 'Windows'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download latest -R BtbN/FFmpeg-Builds -p "ffmpeg-n${FFMPEG_BRANCH}-*-win64-gpl-${FFMPEG_BRANCH}.zip" -O ffmpeg.zip
-          7z x -offmpeg ffmpeg.zip > /dev/null
-          BIN=$(cygpath -w "$(dirname "$(find "$PWD/ffmpeg" -name ffmpeg.exe | head -1)")")
-          echo "TUNEDROP_FFMPEG_DIR=$BIN" >> "$GITHUB_ENV"
-          echo "$BIN" >> "$GITHUB_PATH"
-
-      - name: Check FFmpeg has what Tunedrop needs
-        shell: bash
-        run: |
-          ffmpeg -hide_banner -version | head -1
-          for lib in libmp3lame libsoxr; do
-            ffmpeg -hide_banner -buildconf | grep -q -- "--enable-$lib" || { echo "::error::FFmpeg lacks $lib"; exit 1; }
-          done
-          for dec in dsd_lsbf_planar dsd_msbf dst; do
-            ffmpeg -hide_banner -decoders | grep -qw "$dec" || { echo "::error::FFmpeg lacks decoder $dec"; exit 1; }
-          done
+        run: scripts/fetch-ffmpeg-windows.sh "$FFMPEG_BRANCH"
 
       # Long paths are deliberately NOT enabled: tests must pass with Windows defaults.
+
+      - name: Frontend
+        working-directory: app
+        run: |
+          npm ci
+          npm run check
+          npm run build
 
       - name: Format
         if: runner.os == 'Linux'
