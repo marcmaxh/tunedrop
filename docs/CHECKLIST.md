@@ -48,7 +48,7 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] Untick "Add to iTunes": songs go to the save folder instead; the choice is remembered for that profile.
 - [ ] A FLAC profile shows "iTunes can't play this format" and saves to the folder.
 - [ ] Drop an unsupported file into the iTunes folder by hand once, to see how iTunes uses "Not Added" (dated subfolders or not).
-- [ ] Converted songs appear in iTunes with cover, album artist, track/disc numbers.
+- [ ] Converted songs appear in iTunes with cover, album artist, track/disc numbers (0.5.1 fixed covers missing in iTunes: cover frame now written like iTunes/Mp3tag do).
 - [ ] Sync to iPhone: covers and album grouping correct on the phone.
 - [ ] With iTunes closed: songs appear next time iTunes opens.
 - [ ] A gapless/continuous album plays without gaps or clicks in iTunes.

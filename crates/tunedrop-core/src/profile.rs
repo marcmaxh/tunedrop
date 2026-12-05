@@ -142,9 +142,12 @@ impl Profile {
             destination: Some(Destination::ITunes),
         };
         vec![
-            p("mp3-best", "MP3 best (320)", OutputFormat::Mp3, Quality::Cbr(320)),
+            // Default: LAME V0 sounds the same as 320 kbps for practically
+            // everyone and is about a quarter smaller.
+            p("mp3-best", "MP3 best (V0)", OutputFormat::Mp3, Quality::Vbr(Mp3Vbr::V0)),
             p("apple-lossless", "Apple Lossless", OutputFormat::Alac, Quality::Lossless(LosslessQuality::MatchSource)),
             p("mp3-smaller", "MP3 smaller (V2)", OutputFormat::Mp3, Quality::Vbr(Mp3Vbr::V2)),
+            p("mp3-320", "MP3 320", OutputFormat::Mp3, Quality::Cbr(320)),
         ]
     }
 
@@ -189,10 +192,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_profile_is_mp3_320_into_itunes() {
+    fn default_profile_is_mp3_v0_into_itunes() {
         let first = &Profile::built_ins()[0];
-        assert_eq!(first.name, "MP3 best (320)");
-        assert_eq!(first.target.quality, Quality::Cbr(320));
+        assert_eq!(first.name, "MP3 best (V0)");
+        assert_eq!(first.target.quality, Quality::Vbr(Mp3Vbr::V0));
+        assert_eq!(Profile::from_spec("mp3-320").unwrap().quality, Quality::Cbr(320));
         assert_eq!(first.destination, Some(Destination::ITunes));
     }
 

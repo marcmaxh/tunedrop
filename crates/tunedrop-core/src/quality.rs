@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn cd_flac_to_mp3_320_default_path() {
-        let d = decide(&lossless(Codec::Flac, 16, 44_100, 2), &t("mp3-best"));
+        let d = decide(&lossless(Codec::Flac, 16, 44_100, 2), &t("mp3-320"));
         let s = spec(&d);
         assert_eq!(s.rate, RateControl::Cbr(320));
         assert_eq!((s.sample_rate, s.channels), (44_100, 2));

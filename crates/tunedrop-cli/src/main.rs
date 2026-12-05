@@ -38,7 +38,7 @@ enum Cmd {
     },
     /// Convert files and folders.
     Convert {
-        /// Built-in id (mp3-best, apple-lossless, mp3-smaller) or a spec such
+        /// Built-in id (mp3-best = V0, apple-lossless, mp3-smaller, mp3-320) or a spec such
         /// as mp3-320, mp3-v0, mp3-v2, aac-256, alac, alac-cd, flac, wav-cd.
         #[arg(short, long, default_value = "mp3-best")]
         profile: String,

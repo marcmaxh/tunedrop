@@ -3,8 +3,8 @@
 import type { AppInfo, Music, Preview, Profile, Review, Summary } from './api'
 
 const builtIns: Profile[] = [
-  { id: 'mp3-best', name: 'MP3 best (320)', built_in: true, is_default: true, destination: { type: 'itunes' },
-    target: { format: 'mp3', quality: { type: 'cbr', value: 320 }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
+  { id: 'mp3-best', name: 'MP3 best (V0)', built_in: true, is_default: true, destination: { type: 'itunes' },
+    target: { format: 'mp3', quality: { type: 'vbr', value: 'v0' }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
   { id: 'apple-lossless', name: 'Apple Lossless', built_in: true, is_default: false, destination: { type: 'itunes' },
     target: { format: 'alac', quality: { type: 'lossless', value: 'match_source' }, advanced: { flac_compression: 5, dsd_high_rate: false } } },
   { id: 'mp3-smaller', name: 'MP3 smaller (V2)', built_in: true, is_default: false, destination: { type: 'itunes' },

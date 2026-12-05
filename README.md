@@ -49,7 +49,7 @@ cargo run -p tunedrop-cli -- convert -o /tmp/out ~/Music/SomeAlbum           # M
 cargo run -p tunedrop-cli -- convert -p alac -o /tmp/out ~/Music/SomeAlbum   # Apple Lossless
 ```
 
-Profiles: `mp3-best` (default), `apple-lossless`, `mp3-smaller`, or `mp3-320`,
+Profiles: `mp3-best` (V0, default), `apple-lossless`, `mp3-smaller` (V2), `mp3-320`, or
 `mp3-v0`, `mp3-v2`, `mp3-192`, `mp3-128`, `aac-256`, `aac-192`, `aac-128`,
 `alac`, `alac-cd`, `flac`, `flac-cd`, `wav`, `wav-cd`, `aiff`, `aiff-cd`.
 

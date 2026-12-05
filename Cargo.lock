@@ -4670,7 +4670,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tunedrop"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -4692,7 +4692,7 @@ dependencies = [
 
 [[package]]
 name = "tunedrop-cli"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4705,7 +4705,7 @@ dependencies = [
 
 [[package]]
 name = "tunedrop-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "chardetng",
  "encoding_rs",

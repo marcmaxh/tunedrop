@@ -192,8 +192,8 @@ mod tests {
     #[test]
     fn first_start_default_is_mp3_best() {
         let s = Settings::default();
-        assert_eq!(s.default_profile().name, "MP3 best (320)");
-        assert_eq!(s.profiles().len(), 3);
+        assert_eq!(s.default_profile().name, "MP3 best (V0)");
+        assert_eq!(s.profiles().len(), 4);
     }
 
     #[test]
@@ -201,7 +201,7 @@ mod tests {
         let mut s = Settings::default();
         let id = s.add_profile(custom("For the car")).unwrap();
         assert_eq!(s.add_profile(custom("for the car ")), Err(ProfileError::BadName));
-        assert_eq!(s.add_profile(custom("MP3 best (320)")), Err(ProfileError::BadName));
+        assert_eq!(s.add_profile(custom("MP3 best (V0)")), Err(ProfileError::BadName));
         assert_eq!(s.add_profile(custom("  ")), Err(ProfileError::BadName));
         s.rename_profile(&id, "Car").unwrap();
         assert_eq!(s.profile(&id).unwrap().name, "Car");

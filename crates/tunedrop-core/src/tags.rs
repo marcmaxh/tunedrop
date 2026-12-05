@@ -107,7 +107,11 @@ impl Cover {
         let img = image::load_from_memory_with_format(bytes, fmt)
             .map_err(|e| CoreError::new("note.cover_unreadable", e.to_string()))?;
         let (w, h) = (img.width(), img.height());
-        if fmt == image::ImageFormat::Jpeg && w.max(h) <= COVER_MAX_PX && bytes.len() <= COVER_MAX_BYTES {
+        if fmt == image::ImageFormat::Jpeg
+            && plain_jpeg(bytes)
+            && w.max(h) <= COVER_MAX_PX
+            && bytes.len() <= COVER_MAX_BYTES
+        {
             return Ok(Cover { jpeg: bytes.to_vec(), width: w, height: h });
         }
         let img = if w.max(h) > COVER_MAX_PX {
@@ -139,6 +143,25 @@ pub fn thumbnail(bytes: &[u8], px: u32) -> Result<Vec<u8>> {
     let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(Cursor::new(&mut out), 85);
     rgb.write_with_encoder(enc).map_err(|e| CoreError::new("note.cover_unreadable", e.to_string()))?;
     Ok(out)
+}
+
+/// A baseline JPEG in YCbCr or greyscale. Progressive and CMYK JPEGs are
+/// re-encoded: iTunes for Windows doesn't reliably show them.
+fn plain_jpeg(b: &[u8]) -> bool {
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xFF {
+            return false;
+        }
+        let marker = b[i + 1];
+        let len = u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        match marker {
+            0xC0 | 0xC1 => return matches!(b[i + 9], 1 | 3), // baseline: component count
+            0xC2..=0xCF if marker != 0xC4 && marker != 0xC8 && marker != 0xCC => return false,
+            _ => i += 2 + len,
+        }
+    }
+    false
 }
 
 fn tag_type_for(format: OutputFormat) -> TagType {
@@ -183,14 +206,32 @@ pub fn write(path: &Path, format: OutputFormat, tags: &TagSet, cover: Option<&Co
     if tags.compilation {
         tag.insert_text(ItemKey::FlagCompilation, "1".into());
     }
-    if let Some(c) = cover {
-        tag.push_picture(
-            Picture::unchecked(c.jpeg.clone()).pic_type(PictureType::CoverFront).mime_type(MimeType::Jpeg).build(),
-        );
-    }
+    let picture = cover.map(|c| {
+        Picture::unchecked(c.jpeg.clone()).pic_type(PictureType::CoverFront).mime_type(MimeType::Jpeg).build()
+    });
     let options = WriteOptions::new().use_id3v23(true);
     let err =
         |e: lofty::error::FileEncodingError| CoreError::new("error.tag_failed", format!("{}: {e}", path.display()));
+    if tag_type == TagType::Id3v2 {
+        // One clean ID3v2.3 tag: leftover ID3v1/APE tags (in copied MP3s) confuse iTunes.
+        if format == OutputFormat::Mp3 {
+            let _ = TagType::Id3v1.remove_from_path(path, options);
+            let _ = TagType::Ape.remove_from_path(path, options);
+        }
+        let mut id3 = lofty::id3::v2::Id3v2Tag::from(tag);
+        if let Some(p) = picture {
+            // Latin-1 description encoding, as iTunes and Mp3tag write it: Windows and
+            // iTunes skip cover frames whose (empty) description is UTF-16.
+            id3.insert(lofty::id3::v2::Frame::Picture(lofty::id3::v2::AttachedPictureFrame::new(
+                lofty::TextEncoding::Latin1,
+                p,
+            )));
+        }
+        return id3.save_to_path(path, options).map_err(err);
+    }
+    if let Some(p) = picture {
+        tag.push_picture(p);
+    }
     if format == OutputFormat::Aac {
         // iTunes reads gapless info for AAC from iTunSMPB, which FFmpeg doesn't write.
         let mut ilst = lofty::mp4::Ilst::from(tag);
@@ -277,6 +318,52 @@ mod tests {
         assert_eq!((c.width, c.height), (1000, 750));
         assert!(c.jpeg.starts_with(&[0xFF, 0xD8]));
         assert!(c.jpeg.len() <= COVER_MAX_BYTES);
+    }
+
+    #[test]
+    fn progressive_or_cmyk_jpegs_are_not_kept_as_they_are() {
+        // SOI, then SOF0/SOF2 with 3 or 4 components.
+        let sof = |marker: u8, comps: u8| {
+            let mut v = vec![0xFF, 0xD8, 0xFF, marker, 0x00, 0x11, 8, 0, 16, 0, 16, comps];
+            v.extend_from_slice(&[0u8; 12]);
+            v
+        };
+        assert!(plain_jpeg(&sof(0xC0, 3)));
+        assert!(plain_jpeg(&sof(0xC0, 1)));
+        assert!(!plain_jpeg(&sof(0xC2, 3)), "progressive");
+        assert!(!plain_jpeg(&sof(0xC0, 4)), "CMYK");
+        // A real baseline JPEG from the encoder is kept byte for byte.
+        let img = image::RgbImage::from_pixel(300, 300, image::Rgb([200, 30, 30]));
+        let mut jpg = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
+        assert!(plain_jpeg(&jpg));
+        assert_eq!(Cover::prepare(&jpg).unwrap().jpeg, jpg);
+    }
+
+    #[test]
+    fn mp3_cover_frame_is_the_way_itunes_reads_it() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("a.mp3");
+        // A minimal MPEG frame header is enough for lofty to accept the file,
+        // plus an old ID3v1 tag that must disappear.
+        let mut data = vec![0xFF, 0xFB, 0x90, 0x64];
+        data.extend(std::iter::repeat_n(0u8, 413));
+        data.extend_from_slice(b"TAG");
+        data.extend(std::iter::repeat_n(0u8, 125));
+        std::fs::write(&p, &data).unwrap();
+        let img = image::RgbImage::from_pixel(64, 64, image::Rgb([1, 2, 3]));
+        let mut jpg = Vec::new();
+        image::DynamicImage::ImageRgb8(img).write_to(&mut Cursor::new(&mut jpg), image::ImageFormat::Jpeg).unwrap();
+        let cover = Cover::prepare(&jpg).unwrap();
+        let tags = TagSet { title: Some("Ünïcode".into()), ..Default::default() };
+        write(&p, OutputFormat::Mp3, &tags, Some(&cover)).unwrap();
+        let out = std::fs::read(&p).unwrap();
+        assert_eq!(&out[..4], b"ID3\x03");
+        assert_ne!(&out[out.len() - 128..out.len() - 125], b"TAG", "ID3v1 removed");
+        let apic = out.windows(4).position(|w| w == b"APIC").expect("cover frame");
+        let body = &out[apic + 10..];
+        assert_eq!(body[0], 0, "Latin-1 description encoding");
+        assert!(body[1..].starts_with(b"image/jpeg\0\x03\0\xFF\xD8"), "mime, front cover, empty description, JPEG");
     }
 
     #[test]

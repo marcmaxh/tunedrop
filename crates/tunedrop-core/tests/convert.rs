@@ -59,7 +59,7 @@ async fn flac_to_mp3_320_keeps_every_tag_and_cover() {
         src.to_str().unwrap(),
     ]);
     let out = d.path().join("out");
-    let (_, path) = convert_one(&src, "mp3-best", &out).await;
+    let (_, path) = convert_one(&src, "mp3-320", &out).await;
 
     // iTunes-style compilation layout, disc prefix, safe name.
     assert_eq!(path, out.join("Compilations/B'Day/1-03 Déjà Vu - 'Live'.mp3"));
