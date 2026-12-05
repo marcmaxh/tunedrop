@@ -25,14 +25,27 @@ const sample: Music = {
     {
       id: 0, key: 'kob', lookup: { state: 'none', needs_review: false, reviewed: false }, title: 'Kind of Blue', artist: 'Miles Davis', year: 1959, folder: '/music/Kind of Blue', quality: cd, missing_tags: false,
       tracks: ['So What', 'Freddie Freeloader', 'Blue in Green', 'All Blues', 'Flamenco Sketches'].map((title, i) => ({
-        id: i, title, artist: 'Miles Davis', number: i + 1, disc: 1, duration: [562, 586, 337, 693, 566][i], quality: cd, file: `0${i + 1}.flac`,
+        id: i, title, artist: 'Miles Davis', number: i + 1, disc: 1, duration: [562, 586, 337, 693, 566][i], quality: cd, file: `0${i + 1}.flac`, split: null, maybe_album: false,
       })),
+    },
+    {
+      id: 7, key: 'one', lookup: { state: 'none', needs_review: false, reviewed: false }, title: 'Abbey Road', artist: 'The Beatles', year: 1969,
+      folder: '/music/Abbey Road', quality: cd, missing_tags: false,
+      tracks: [{ id: 7, title: 'Abbey Road', artist: 'The Beatles', number: null, disc: null, duration: 2836, quality: cd, file: 'Abbey Road.flac',
+        split: { source: 'cue_sheet', reliable: true, enabled: true, songs: [
+          { start: 0, title: 'Come Together', duration: 259 }, { start: 259, title: 'Something', duration: 182 },
+          { start: 441, title: 'Maxwell\'s Silver Hammer', duration: 207 } ] }, maybe_album: false }],
+    },
+    {
+      id: 8, key: 'concert', lookup: { state: 'none', needs_review: false, reviewed: false }, title: 'Concert', artist: null, year: null,
+      folder: '/music/Concert', quality: cd, missing_tags: true,
+      tracks: [{ id: 8, title: 'concert', artist: null, number: null, disc: null, duration: 3720, quality: cd, file: 'concert.flac', split: null, maybe_album: true }],
     },
     {
       id: 5, key: 'live', lookup: { state: 'found', needs_review: true, reviewed: false }, title: 'Live at the Concertgebouw', artist: null, year: null, folder: '/music/Live', quality: { key: 'quality.hires' }, missing_tags: true,
       tracks: [
-        { id: 5, title: 'Track 1', artist: null, number: null, disc: null, duration: 1312, quality: { key: 'quality.hires' }, file: 'Track 1.dsf' },
-        { id: 6, title: 'Track 2', artist: null, number: null, disc: null, duration: 1504, quality: { key: 'quality.hires' }, file: 'Track 2.dsf' },
+        { id: 5, title: 'Track 1', artist: null, number: null, disc: null, duration: 1312, quality: { key: 'quality.hires' }, file: 'Track 1.dsf', split: null, maybe_album: false },
+        { id: 6, title: 'Track 2', artist: null, number: null, disc: null, duration: 1504, quality: { key: 'quality.hires' }, file: 'Track 2.dsf', split: null, maybe_album: false },
       ],
     },
   ],
@@ -101,6 +114,10 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
     case 'set_add_to_itunes':
       itunesOn = args.on as boolean
       return info()
+    case 'split_suggest':
+      await sleep(500)
+      return { source: 'silence', reliable: false, duration: 3720, songs: [
+        { start: 0, title: null, duration: 0 }, { start: 412.75, title: null, duration: 0 }, { start: 901.25, title: null, duration: 0 } ] }
     case 'review':
       return reviewSample
     case 'release_cover':

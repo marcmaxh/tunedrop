@@ -20,6 +20,10 @@ pub struct TrackView {
     pub duration: f64,
     pub quality: Message,
     pub file: String,
+    /// Album in one file: the songs it will be split into.
+    pub split: Option<crate::splits::SplitView>,
+    /// Long file alone in its folder, not (yet) split: offer splitting.
+    pub maybe_album: bool,
 }
 
 #[derive(Serialize)]
@@ -97,6 +101,8 @@ pub fn music(inner: &Inner) -> MusicView {
                             duration: t.audio.duration_secs,
                             quality,
                             file: file_name(&t.path),
+                            split: crate::splits::view(inner, i),
+                            maybe_album: crate::splits::maybe_album(inner, i),
                         }
                     })
                     .collect(),

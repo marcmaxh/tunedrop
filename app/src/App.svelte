@@ -10,6 +10,7 @@
   import Advanced from './lib/Advanced.svelte'
   import UpdateBanner from './lib/UpdateBanner.svelte'
   import Review from './lib/Review.svelte'
+  import SplitEditor from './lib/SplitEditor.svelte'
 
   type Stage = 'music' | 'waiting' | 'converting' | 'done'
 
@@ -28,6 +29,7 @@
   let reviewQueue = $state<string[]>([])
   let reviewTotal = $state(0)
   let pendingConvert = $state<OnConflict | null>(null)
+  let splitting = $state<number | null>(null)
 
   // Conversion progress
   let fractions = $state<Record<number, number>>({})
@@ -270,7 +272,7 @@
       <button class="secondary" onclick={skipWaiting}>{t('ui.skip')}</button>
     </section>
   {:else if stage === 'converting'}
-    <Progress total={music.track_count} {finished} {fractions} {analysing} {cancelling} waiting={waitingItunes} oncancel={cancel} />
+    <Progress total={preview?.tracks.length ?? music.track_count} {finished} {fractions} {analysing} {cancelling} waiting={waitingItunes} oncancel={cancel} />
   {:else if stage === 'done' && summary}
     <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
   {:else if !hasMusic}
@@ -292,6 +294,14 @@
             {album}
             plan={preview}
             onremove={() => removeAlbum(album.tracks.map((tr) => tr.id))}
+            onsplit={(id) => (splitting = id)}
+            onnosplit={async (id) => {
+              try {
+                music = await api.splitDisable(id)
+              } catch (e) {
+                fail(e)
+              }
+            }}
             onreview={() => {
               reviewQueue = []
               reviewTotal = 1
@@ -340,6 +350,21 @@
     {/if}
     {#if info}<span class="muted small">{t('ui.version', { version: info.version })}</span>{/if}
   </footer>
+
+  {#if splitting !== null}
+    <SplitEditor
+      trackId={splitting}
+      ondone={(m) => {
+        music = m
+        splitting = null
+      }}
+      oncancel={() => (splitting = null)}
+      onerror={(e) => {
+        fail(e)
+        splitting = null
+      }}
+    />
+  {/if}
 
   {#if reviewing}
     {#key reviewing}

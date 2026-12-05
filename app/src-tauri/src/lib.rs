@@ -4,6 +4,7 @@
 mod commands;
 mod lookup;
 mod platform;
+mod splits;
 mod view;
 
 use std::path::PathBuf;
@@ -42,6 +43,8 @@ pub struct Inner {
     pub album_covers: std::collections::HashMap<String, Arc<Vec<u8>>>,
     /// Albums whose suggestions were accepted, edited or declined.
     pub reviewed: std::collections::HashSet<String>,
+    /// Albums in one file: where to split, per file.
+    pub splits: std::collections::HashMap<PathBuf, splits::SplitState>,
     /// Cover thumbnails of MusicBrainz releases (data URLs), per release id.
     pub release_thumbs: std::collections::HashMap<String, Option<String>>,
 }
@@ -149,6 +152,10 @@ pub fn run() {
             lookup::apply_review,
             lookup::skip_review,
             lookup::release_cover,
+            splits::split_suggest,
+            splits::split_apply,
+            splits::split_disable,
+            splits::split_preview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunedrop");

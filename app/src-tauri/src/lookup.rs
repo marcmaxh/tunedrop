@@ -91,7 +91,8 @@ pub fn start_lookups(app: &AppHandle, state: Arc<AppState>, inner: &mut Inner) {
     let Ok(client) = state.mb.clone() else { return };
     let mut queue = Vec::new();
     for a in albums::group(&inner.tracks) {
-        if inner.lookups.contains_key(&a.key) || !has_gaps(inner, &a) {
+        let single_file_album = a.tracks.iter().any(|&i| crate::splits::is_single_file_album(inner, i));
+        if inner.lookups.contains_key(&a.key) || single_file_album || !has_gaps(inner, &a) {
             continue;
         }
         let tags: Vec<&TagSet> = a.tracks.iter().map(|&i| inner.tags(i)).collect();
@@ -326,10 +327,10 @@ pub async fn skip_review(state: State<'_>, key: String) -> Result<crate::view::M
 }
 
 /// Covers chosen on the review screen, per job, for converting.
-pub fn attach_covers(inner: &Inner, jobs: &mut [batch::Job]) {
+pub fn attach_covers(inner: &Inner, jobs: &mut [batch::Job], origin: &[usize]) {
     for a in albums::group(&inner.tracks) {
         if let Some(c) = inner.album_covers.get(&a.key) {
-            for j in jobs.iter_mut().filter(|j| a.tracks.contains(&j.id)) {
+            for j in jobs.iter_mut().filter(|j| a.tracks.contains(&origin[j.id])) {
                 j.cover = Some(c.clone());
             }
         }

@@ -80,7 +80,7 @@ mod tests {
             tags: TagSet { album: album.map(Into::into), artist: Some(artist.into()), track, ..Default::default() },
             cover_stream: None,
             embedded_cue: None,
-            chapters: 0,
+            chapters: vec![],
             codec_name: "flac".into(),
         }
     }

@@ -22,7 +22,9 @@ pub struct Probed {
     pub cover_stream: Option<usize>,
     /// Embedded cue sheet text (FLAC/WavPack/APE `CUESHEET` tag), if any.
     pub embedded_cue: Option<String>,
-    pub chapters: usize,
+    /// Chapter marks (some single-file albums carry them instead of a cue sheet).
+    #[serde(default)]
+    pub chapters: Vec<crate::split::Chapter>,
     /// FFmpeg's codec name, for reports.
     pub codec_name: String,
 }
@@ -35,7 +37,14 @@ struct FfJson {
     streams: Vec<FfStream>,
     format: Option<FfFormat>,
     #[serde(default)]
-    chapters: Vec<serde_json::Value>,
+    chapters: Vec<FfChapter>,
+}
+
+#[derive(Deserialize)]
+struct FfChapter {
+    start_time: Option<String>,
+    #[serde(default)]
+    tags: BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -150,7 +159,16 @@ fn interpret(path: &Path, json: FfJson) -> Result<Probed> {
         tags: TagSet::from_ffprobe(&[&format.tags, &stream.tags]),
         cover_stream,
         embedded_cue,
-        chapters: json.chapters.len(),
+        chapters: json
+            .chapters
+            .iter()
+            .filter_map(|c| {
+                Some(crate::split::Chapter {
+                    start_secs: num(&c.start_time)?,
+                    title: c.tags.iter().find(|(k, _)| k.eq_ignore_ascii_case("title")).map(|(_, v)| v.clone()),
+                })
+            })
+            .collect(),
         codec_name,
     })
 }

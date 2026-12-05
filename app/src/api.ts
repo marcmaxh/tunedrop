@@ -30,7 +30,13 @@ export type Track = {
   duration: number
   quality: Message
   file: string
+  split: SplitInfo | null
+  maybe_album: boolean
 }
+export type SplitSource = 'cue_sheet' | 'chapters' | 'music_brainz' | 'silence' | 'manual'
+export type Song = { start: number; title: string | null; duration: number }
+export type SplitInfo = { source: SplitSource; reliable: boolean; enabled: boolean; songs: Song[] }
+export type SplitEditor = { source: SplitSource; reliable: boolean; duration: number; songs: Song[] }
 export type LookupState = 'none' | 'searching' | 'found' | 'no_match' | 'failed'
 export type Album = {
   id: number
@@ -167,6 +173,10 @@ export const api = {
     call<Music>('apply_review', { key, tracks, coverFrom }),
   skipReview: (key: string) => call<Music>('skip_review', { key }),
   releaseCover: (id: string) => call<string | null>('release_cover', { id }),
+  splitSuggest: (trackId: number) => call<SplitEditor>('split_suggest', { trackId }),
+  splitApply: (trackId: number, songs: Song[]) => call<Music>('split_apply', { trackId, songs }),
+  splitDisable: (trackId: number) => call<Music>('split_disable', { trackId }),
+  splitPreview: (trackId: number, at: number) => call<string>('split_preview', { trackId, at }),
 }
 
 /** Fired when an album lookup finishes (or details were applied). */

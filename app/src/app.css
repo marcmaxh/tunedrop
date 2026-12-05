@@ -198,3 +198,4 @@ input.val.on { border-color: var(--accent); }
 .review .actions { margin-top: 1rem; position: sticky; bottom: -1.25rem; background: var(--card); padding: 0.75rem 0; }
 label.check { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
 input[type='checkbox'] { width: 1.15rem; height: 1.15rem; }
+input.val.time { width: 7.5rem; flex: none; font-variant-numeric: tabular-nums; }

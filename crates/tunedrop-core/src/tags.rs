@@ -189,7 +189,20 @@ pub fn write(path: &Path, format: OutputFormat, tags: &TagSet, cover: Option<&Co
         );
     }
     let options = WriteOptions::new().use_id3v23(true);
-    tag.save_to_path(path, options).map_err(|e| CoreError::new("error.tag_failed", format!("{}: {e}", path.display())))
+    let err =
+        |e: lofty::error::FileEncodingError| CoreError::new("error.tag_failed", format!("{}: {e}", path.display()));
+    if format == OutputFormat::Aac {
+        // iTunes reads gapless info for AAC from iTunSMPB, which FFmpeg doesn't write.
+        let mut ilst = lofty::mp4::Ilst::from(tag);
+        if let Some(g) = crate::gapless::read(path) {
+            ilst.replace_atom(lofty::mp4::Atom::new(
+                lofty::mp4::AtomIdent::Freeform { mean: "com.apple.iTunes".into(), name: "iTunSMPB".into() },
+                lofty::mp4::AtomData::UTF8(g.itunsmpb()),
+            ));
+        }
+        return ilst.save_to_path(path, options).map_err(err);
+    }
+    tag.save_to_path(path, options).map_err(err)
 }
 
 #[cfg(test)]

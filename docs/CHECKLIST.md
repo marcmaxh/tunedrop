@@ -63,3 +63,13 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] Without internet: no lookup message gets in the way; "Edit details" still lets him type tags.
 - [ ] A complete, tagged album with a cover triggers no lookup and no question.
 - [ ] Album grouping and covers look right in iTunes and on the iPhone after accepting suggestions.
+
+## Albums in one file (milestone 5)
+
+- [ ] FLAC/APE/WavPack + .cue: the card says "Will be split into N songs (from the cue sheet)"; titles shown under "N songs".
+- [ ] A cue sheet in Windows-1250/1252 (accents, č ř ž) shows correct titles.
+- [ ] "Don't split" converts the file as one song; "Change…" opens the editor.
+- [ ] A long file without cue sheet: "This looks like a whole album in one file. [Split into songs…]" — never split without asking.
+- [ ] The editor proposes times (from the track list online, or pauses with a warning); "▶ Listen" plays a few seconds around each point.
+- [ ] Converted songs from a continuous (live/gapless) album play without gaps or clicks in iTunes — MP3 and AAC.
+- [ ] Gapless playback on the iPhone for the same album.

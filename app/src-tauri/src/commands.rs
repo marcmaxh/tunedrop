@@ -101,6 +101,7 @@ pub async fn add_paths(app: AppHandle, state: State<'_>, paths: Vec<PathBuf>) ->
             inner.problems.push((path, err.message, err.detail));
         }
     }
+    crate::splits::detect_new(&mut inner);
     crate::lookup::start_lookups(&app, tauri::State::inner(&state).clone(), &mut inner);
     Ok(view::music(&inner))
 }
@@ -124,6 +125,7 @@ pub async fn clear(state: State<'_>) -> CmdResult<view::MusicView> {
     inner.lookups.clear();
     inner.album_covers.clear();
     inner.reviewed.clear();
+    inner.splits.clear();
     Ok(view::music(&inner))
 }
 
@@ -195,7 +197,8 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
     let inner = state.inner.lock().await;
     let profile = find_profile(&inner, &profile_id)?;
     let dest = destination(&state, &inner, &profile);
-    let jobs = batch::plan(inner.effective_tracks(), &profile.target, &dest.root, dest.layout);
+    let (items, origin) = crate::splits::plan_items(&inner);
+    let jobs = batch::plan_items(items, &profile.target, &dest.root, dest.layout);
     let mut notes: Vec<Message> = Vec::new();
     for j in &jobs {
         for n in &j.decision.notes {
@@ -217,7 +220,7 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
         tracks: jobs
             .into_iter()
             .map(|j| TrackPlanView {
-                id: j.id,
+                id: origin[j.id],
                 refused: j.decision.action == Action::Refuse,
                 conflict: j.conflict,
                 summary: j.decision.summary,
@@ -248,8 +251,9 @@ pub async fn convert(
         }
         inner.running = Some(cancel.clone());
         tracing::info!(profile = %profile.name, destination = %dest.root.display(), tracks = inner.tracks.len(), "convert");
-        let mut jobs = batch::plan(inner.effective_tracks(), &profile.target, &dest.root, dest.layout);
-        crate::lookup::attach_covers(&inner, &mut jobs);
+        let (items, origin) = crate::splits::plan_items(&inner);
+        let mut jobs = batch::plan_items(items, &profile.target, &dest.root, dest.layout);
+        crate::lookup::attach_covers(&inner, &mut jobs, &origin);
         (jobs, dest)
     };
     let root = dest.root.clone();

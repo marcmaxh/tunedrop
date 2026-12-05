@@ -4,9 +4,11 @@
 pub mod albums;
 pub mod audio;
 pub mod batch;
+pub mod cue;
 pub mod encode;
 pub mod error;
 pub mod ffmpeg;
+pub mod gapless;
 pub mod itunes;
 pub mod message;
 pub mod metadata;
@@ -17,6 +19,7 @@ pub mod profile;
 pub mod quality;
 pub mod report;
 pub mod settings;
+pub mod split;
 pub mod staging;
 pub mod tags;
 

@@ -153,15 +153,34 @@ pub enum Layout {
     Flat,
 }
 
+/// One song to convert: a whole file, or part of one (albums in one file).
+#[derive(Debug, Clone)]
+pub struct PlanItem {
+    pub source: Probed,
+    pub cut: Option<Cut>,
+    pub tags: TagSet,
+}
+
+impl From<Probed> for PlanItem {
+    fn from(p: Probed) -> Self {
+        PlanItem { tags: p.tags.clone(), source: p, cut: None }
+    }
+}
+
 /// Decides every track and its destination under `dest_root`.
 pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path, layout: Layout) -> Vec<Job> {
+    plan_items(probed.into_iter().map(PlanItem::from).collect(), target, dest_root, layout)
+}
+
+/// Like [`plan`], for songs that may be parts of files.
+pub fn plan_items(items: Vec<PlanItem>, target: &Target, dest_root: &Path, layout: Layout) -> Vec<Job> {
     let mut used: HashSet<PathBuf> = HashSet::new();
-    probed
+    items
         .into_iter()
         .enumerate()
-        .map(|(id, source)| {
+        .map(|(id, PlanItem { source, cut, tags })| {
             let decision = quality::decide(&source.audio, target);
-            let mut tags = source.tags.clone();
+            let mut tags = tags;
             if tags.title.is_none() {
                 tags.title = Some(stem(&source.path));
             }
@@ -180,7 +199,7 @@ pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path, layout: Layo
             }
             used.insert(final_path.clone());
             let conflict = final_path.exists();
-            Job { id, source, decision, cut: None, tags, final_path, conflict, cover: None }
+            Job { id, source, decision, cut, tags, final_path, conflict, cover: None }
         })
         .collect()
 }

@@ -7,7 +7,17 @@
     plan,
     onremove,
     onreview,
-  }: { album: Album; plan: Preview | null; onremove: () => void; onreview: () => void } = $props()
+    onsplit,
+    onnosplit,
+  }: {
+    album: Album
+    plan: Preview | null
+    onremove: () => void
+    onreview: () => void
+    /** Open the split editor for a file. */
+    onsplit: (trackId: number) => void
+    onnosplit: (trackId: number) => void
+  } = $props()
 
   let cover = $state<string | null>(null)
   let open = $state(false)
@@ -24,6 +34,9 @@
   // One line per album when every track gets the same treatment.
   const summaries = $derived([...new Set(album.tracks.map((tr) => planFor(tr.id)?.summary).filter(Boolean).map((m) => tm(m!)))])
   const artist = $derived(album.artist ?? (album.tracks.some((tr) => tr.artist) ? t('ui.various_artists') : t('ui.unknown_artist')))
+  // An album in one file: the file and how it will be split.
+  const single = $derived(album.tracks.length === 1 ? album.tracks[0] : null)
+  const split = $derived(single?.split?.enabled ? single.split : null)
   const refused = $derived(album.tracks.filter((tr) => planFor(tr.id)?.refused).length)
 </script>
 
@@ -35,10 +48,21 @@
     <h2>{album.title}</h2>
     <p class="artist">{artist}{album.year ? ` · ${album.year}` : ''}</p>
     <p class="muted">
-      {songs(album.tracks.length)} · {duration(total)} · {album.quality ? tm(album.quality) : t('ui.mixed_quality')}
+      {songs(split ? split.songs.length : album.tracks.length)} · {duration(total)} · {album.quality ? tm(album.quality) : t('ui.mixed_quality')}
     </p>
     {#if summaries.length === 1 && refused === 0}
       <p class="plan">→ {summaries[0]}</p>
+    {/if}
+    {#if split && single}
+      <p class="found">
+        {t('ui.split_will', { count: split.songs.length, source: t(`ui.split_source.${split.source}`) })}
+      </p>
+      <div class="row small">
+        <button class="link" onclick={() => onsplit(single.id)}>{t('ui.change_split')}</button>
+        <button class="link" onclick={() => onnosplit(single.id)}>{t('ui.dont_split')}</button>
+      </div>
+    {:else if single && (single.maybe_album || single.split)}
+      <p class="found">{t('ui.maybe_album')} <button class="secondary small" onclick={() => onsplit(single.id)}>{t('ui.split_again')}</button></p>
     {/if}
     {#if album.lookup.state === 'searching'}
       <p class="muted small">{t('ui.looking_up')}</p>
@@ -48,13 +72,23 @@
       <p class="warn">{t('ui.missing_tags')}</p>
     {/if}
     <div class="row">
-      <button class="link" onclick={() => (open = !open)} aria-expanded={open}>{open ? '▾' : '▸'} {songs(album.tracks.length)}</button>
+      <button class="link" onclick={() => (open = !open)} aria-expanded={open}>{open ? '▾' : '▸'} {songs(split ? split.songs.length : album.tracks.length)}</button>
       <div class="spacer"></div>
       <button class="link" onclick={onreview}>{t('ui.edit_details')}</button>
       <button class="link" onclick={onremove}>{t('ui.remove')}</button>
     </div>
   </div>
-  {#if open}
+  {#if open && split}
+    <ol class="tracks">
+      {#each split.songs as song, i}
+        <li>
+          <span class="num">{i + 1}</span>
+          <span class="title">{song.title ?? `Track ${i + 1}`}</span>
+          <span class="muted">{duration(song.duration)}</span>
+        </li>
+      {/each}
+    </ol>
+  {:else if open}
     <ol class="tracks">
       {#each album.tracks as tr (tr.id)}
         {@const p = planFor(tr.id)}

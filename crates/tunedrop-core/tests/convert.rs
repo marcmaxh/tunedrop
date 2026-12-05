@@ -560,3 +560,110 @@ async fn reviewed_tags_and_cover_are_written() {
     assert_eq!(c.cover(), Some((1000, 1000)));
     assert_eq!(std::fs::read(&src).unwrap(), before);
 }
+
+/// Raw 16-bit PCM of a whole file (decoded by FFmpeg, gapless info honoured).
+fn pcm(path: &std::path::Path) -> Vec<u8> {
+    let t = tools();
+    let out = std::process::Command::new(&t.ffmpeg)
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:a", "-f", "s16le", "-ac", "2", "-"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    out.stdout
+}
+
+async fn split_album(spec: &str) -> (tempfile::TempDir, PathBuf, Vec<PathBuf>) {
+    use tunedrop_core::{cue, split};
+    let d = tmp();
+    let album = d.path().join("Live 1975");
+    std::fs::create_dir(&album).unwrap();
+    // A continuous recording: a sweep never repeats, so any gap or overlap shows.
+    let src = album.join("Live 1975.flac");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "aevalsrc=0.4*sin(2*PI*(200+40*t)*t)|0.4*sin(2*PI*(300+30*t)*t):s=44100:d=30",
+        "-c:a",
+        "flac",
+        "-sample_fmt",
+        "s16",
+        src.to_str().unwrap(),
+    ]);
+    std::fs::write(
+        album.join("Live 1975.cue"),
+        "PERFORMER \"Band\"\nTITLE \"Live 1975\"\nFILE \"Live 1975.wav\" WAVE\n\
+         TRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\n\
+         TRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 00 00:09:70\nINDEX 01 00:10:13\n\
+         TRACK 03 AUDIO\nTITLE \"Three\"\nINDEX 01 00:20:40\n",
+    )
+    .unwrap();
+    let tools = tools();
+    let cancel = CancellationToken::new();
+    let report = batch::probe_all(&tools, std::slice::from_ref(&src), 1, &cancel).await;
+    let probed = report.probed.into_iter().next().unwrap();
+    let (_, sheet) = cue::find_for(&src).expect("cue found");
+    let file = sheet.file_for(&src, None).unwrap();
+    let total = (probed.audio.duration_secs * probed.audio.sample_rate as f64).round() as u64;
+    let plan = split::from_cue(&sheet, file, probed.audio.sample_rate, total).expect("valid split");
+    let items: Vec<batch::PlanItem> = plan
+        .cuts()
+        .into_iter()
+        .enumerate()
+        .map(|(i, cut)| batch::PlanItem { tags: plan.tags(i, &probed.tags), source: probed.clone(), cut: Some(cut) })
+        .collect();
+    let out = d.path().join("out");
+    let jobs = batch::plan_items(items, &target(spec), &out, batch::Layout::Library);
+    let opts = RunOptions { parallel: 3, on_conflict: OnConflict::Skip, staging_parent: out.clone() };
+    let results = batch::run(&tools, jobs, opts, cancel, Arc::new(|_: Event| {})).await;
+    let paths = results
+        .into_iter()
+        .map(|(_, o)| match o {
+            Outcome::Done { path, .. } => path,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    (d, src, paths)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cue_split_is_sample_exact_for_lossless() {
+    let (_d, src, parts) = split_album("flac").await;
+    let names: Vec<String> = parts.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["01 One.flac", "02 Two.flac", "03 Three.flac"]);
+    let c = Checked::of(&parts[1]);
+    assert_eq!(c.tag("album").as_deref(), Some("Live 1975"));
+    assert_eq!(c.tag("artist").as_deref(), Some("Band"));
+    // Song 2 starts at INDEX 01 = 10 s + 13 frames; its pregap stays with song 1.
+    let first = pcm(&parts[0]);
+    assert_eq!(first.len(), (10 * 44_100 + 13 * 588) * 4);
+    // Joined back together, the songs are exactly the original recording.
+    let joined: Vec<u8> = parts.iter().flat_map(|p| pcm(p)).collect();
+    assert_eq!(joined.len(), pcm(&src).len());
+    assert!(joined == pcm(&src), "split must be bit-exact");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cue_split_to_mp3_keeps_exact_length_for_gapless_playback() {
+    let (_d, src, parts) = split_album("mp3-320").await;
+    // The LAME header records encoder delay and padding; decoders that honour
+    // it (iTunes, FFmpeg) get exactly the original number of samples back.
+    let lens: Vec<usize> = parts.iter().map(|p| pcm(p).len() / 4).collect();
+    assert_eq!(lens[0], 10 * 44_100 + 13 * 588);
+    assert_eq!(lens.iter().sum::<usize>(), pcm(&src).len() / 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn aac_split_has_exact_length_and_itunes_gapless_tag() {
+    let (_d, src, parts) = split_album("aac-256").await;
+    let lens: Vec<usize> = parts.iter().map(|p| pcm(p).len() / 4).collect();
+    assert_eq!(lens.iter().sum::<usize>(), pcm(&src).len() / 4);
+    for (p, len) in parts.iter().zip(&lens) {
+        let g = tunedrop_core::gapless::read(p).expect("edit list");
+        assert_eq!(g.samples as usize, *len);
+        let smpb = Checked::of(p).tag("iTunSMPB").expect("iTunSMPB written");
+        assert!(smpb.contains(&format!("{:016X}", len)), "{smpb}");
+    }
+}
