@@ -9,15 +9,18 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
-use tunedrop_core::batch::{self, Event, OnConflict, Outcome, RunOptions};
+use tunedrop_core::batch::{self, Event, Layout, OnConflict, Outcome, RunOptions};
 use tunedrop_core::ffmpeg::Tools;
 use tunedrop_core::message::Message;
 use tunedrop_core::profile::{Destination, Profile};
 use tunedrop_core::quality::Action;
 use tunedrop_core::settings::{ProfileError, ResolvedDestination};
-use tunedrop_core::{report, tags};
+use tunedrop_core::{itunes, report, tags};
 
-use crate::view::{self, ConvertSummary, DestinationView, FailureView, PreviewView, ProfileView, TrackPlanView};
+use crate::view::{
+    self, ConvertSummary, DestinationView, FailureView, ItunesOption, ItunesResult, PreviewView, ProfileView,
+    TrackPlanView,
+};
 use crate::{Inner, State, platform};
 
 type CmdResult<T> = Result<T, Message>;
@@ -48,6 +51,8 @@ pub struct AppInfo {
     profiles: Vec<ProfileView>,
     save_folder: PathBuf,
     itunes_folder: Option<PathBuf>,
+    /// Where the iTunes folder picker opens.
+    itunes_picker_start: PathBuf,
     music: view::MusicView,
     ffmpeg_ok: bool,
 }
@@ -65,6 +70,7 @@ fn app_info_from(state: &State<'_>, inner: &Inner) -> AppInfo {
             .collect(),
         save_folder: inner.settings.save_folder.clone().unwrap_or_else(|| state.paths.default_save.clone()),
         itunes_folder: inner.settings.itunes_folder.clone(),
+        itunes_picker_start: itunes::picker_start(&state.paths.music_dir),
         music: view::music(inner),
         ffmpeg_ok: state.tools.is_ok(),
     }
@@ -139,14 +145,39 @@ pub async fn album_cover(state: State<'_>, track_id: usize) -> CmdResult<Option<
     Ok(url)
 }
 
-fn destination(state: &State<'_>, inner: &Inner, profile: &Profile) -> (PathBuf, DestinationView) {
+/// Where a profile's songs go, and how they are laid out there.
+struct Dest {
+    root: PathBuf,
+    layout: Layout,
+    /// Unfinished files are prepared here: same drive, never inside iTunes's folder.
+    staging_parent: PathBuf,
+    view: DestinationView,
+    itunes: bool,
+}
+
+fn destination(state: &State<'_>, inner: &Inner, profile: &Profile) -> Dest {
     match inner.settings.resolve_destination(profile, platform::itunes_supported(), &state.paths.default_save) {
-        // iTunes auto-add arrives in milestone 3; until then files go to the folder.
-        ResolvedDestination::ITunes(p) => (p.clone(), DestinationView::Itunes { path: p }),
-        ResolvedDestination::ITunesNotSet { fallback } => {
-            (fallback.clone(), DestinationView::ItunesNotSet { fallback })
-        }
-        ResolvedDestination::Folder(p) => (p.clone(), DestinationView::Folder { path: p }),
+        ResolvedDestination::ITunes(p) => Dest {
+            staging_parent: p.parent().map(PathBuf::from).unwrap_or_else(|| p.clone()),
+            root: p.clone(),
+            layout: Layout::Flat,
+            view: DestinationView::Itunes { path: p },
+            itunes: true,
+        },
+        ResolvedDestination::ITunesNotSet { fallback } => Dest {
+            root: fallback.clone(),
+            staging_parent: fallback.clone(),
+            layout: Layout::Flat,
+            view: DestinationView::ItunesNotSet { fallback },
+            itunes: true,
+        },
+        ResolvedDestination::Folder(p) => Dest {
+            root: p.clone(),
+            staging_parent: p.clone(),
+            layout: Layout::Library,
+            view: DestinationView::Folder { path: p },
+            itunes: false,
+        },
     }
 }
 
@@ -158,8 +189,8 @@ fn find_profile(inner: &Inner, id: &str) -> CmdResult<Profile> {
 pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewView> {
     let inner = state.inner.lock().await;
     let profile = find_profile(&inner, &profile_id)?;
-    let (root, dest) = destination(&state, &inner, &profile);
-    let jobs = batch::plan(inner.tracks.clone(), &profile.target, &root);
+    let dest = destination(&state, &inner, &profile);
+    let jobs = batch::plan(inner.tracks.clone(), &profile.target, &dest.root, dest.layout);
     let mut notes: Vec<Message> = Vec::new();
     for j in &jobs {
         for n in &j.decision.notes {
@@ -172,7 +203,12 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
         refused: jobs.iter().filter(|j| j.decision.action == Action::Refuse).count(),
         conflicts: jobs.iter().filter(|j| j.conflict).count(),
         notes,
-        destination: dest,
+        itunes_option: platform::itunes_supported().then(|| ItunesOption {
+            on: profile.destination == Some(Destination::ITunes),
+            possible: profile.target.format.itunes_importable(),
+            folder: inner.settings.itunes_folder.clone(),
+        }),
+        destination: dest.view,
         tracks: jobs
             .into_iter()
             .map(|j| TrackPlanView {
@@ -195,17 +231,21 @@ pub async fn convert(
 ) -> CmdResult<ConvertSummary> {
     let tools = tools(&state)?;
     let cancel = CancellationToken::new();
-    let (jobs, root) = {
+    let (jobs, dest) = {
         let mut inner = state.inner.lock().await;
         if inner.running.is_some() {
             return Err(Message::new("ui.already_converting"));
         }
         let profile = find_profile(&inner, &profile_id)?;
-        let (root, _) = destination(&state, &inner, &profile);
+        let dest = destination(&state, &inner, &profile);
+        if matches!(dest.view, DestinationView::ItunesNotSet { .. }) {
+            return Err(Message::new("ui.itunes_choose_first"));
+        }
         inner.running = Some(cancel.clone());
-        tracing::info!(profile = %profile.name, destination = %root.display(), tracks = inner.tracks.len(), "convert");
-        (batch::plan(inner.tracks.clone(), &profile.target, &root), root)
+        tracing::info!(profile = %profile.name, destination = %dest.root.display(), tracks = inner.tracks.len(), "convert");
+        (batch::plan(inner.tracks.clone(), &profile.target, &dest.root, dest.layout), dest)
     };
+    let root = dest.root.clone();
     if let Err(e) = std::fs::create_dir_all(&root) {
         tracing::error!("creating {}: {e}", root.display());
         state.inner.lock().await.running = None;
@@ -221,7 +261,9 @@ pub async fn convert(
             let _ = app.emit("convert", e);
         })
     };
-    let opts = RunOptions { parallel: batch::default_parallelism(), on_conflict, staging_parent: root.clone() };
+    let started = std::time::SystemTime::now();
+    let opts =
+        RunOptions { parallel: batch::default_parallelism(), on_conflict, staging_parent: dest.staging_parent.clone() };
     let results = batch::run(&tools, jobs, opts, cancel.clone(), sink).await;
 
     let mut summary = ConvertSummary {
@@ -231,6 +273,7 @@ pub async fn convert(
         cancelled: cancel.is_cancelled(),
         folder: root.clone(),
         failures: vec![],
+        itunes: None,
     };
     let mut done_paths = Vec::new();
     for (id, outcome) in &results {
@@ -250,6 +293,13 @@ pub async fn convert(
         }
     }
     summary.folder = platform::common_parent(&done_paths, &root);
+    if dest.itunes && !done_paths.is_empty() {
+        let it = watch_itunes(&app, &root, &done_paths, started).await;
+        if !it.not_added.is_empty() {
+            summary.folder = root.join(itunes::NOT_ADDED);
+        }
+        summary.itunes = Some(it);
+    }
     tracing::info!(
         done = summary.done,
         failed = summary.failed,
@@ -261,6 +311,56 @@ pub async fn convert(
     inner.running = None;
     inner.last_results = results.into_iter().map(|(id, o)| (names[id].0.clone(), o)).collect();
     Ok(summary)
+}
+
+/// After delivering songs to iTunes's folder: if iTunes is running, wait
+/// (up to a minute) to see which songs it took and which it rejected.
+async fn watch_itunes(
+    app: &AppHandle,
+    folder: &std::path::Path,
+    delivered: &[PathBuf],
+    since: std::time::SystemTime,
+) -> ItunesResult {
+    let running = platform::itunes_running().await;
+    let file = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    if !running {
+        tracing::info!(count = delivered.len(), "iTunes not running; songs wait in the folder");
+        return ItunesResult { running, added: 0, not_added: vec![], pending: delivered.len() };
+    }
+    let _ = app.emit("itunes-wait", delivered.len());
+    let s = itunes::wait_for_import(folder, delivered, since, std::time::Duration::from_secs(60)).await;
+    tracing::info!(added = s.added.len(), not_added = s.not_added.len(), pending = s.pending.len(), "iTunes import");
+    ItunesResult {
+        running,
+        added: s.added.len(),
+        not_added: s.not_added.iter().map(file).collect(),
+        pending: s.pending.len(),
+    }
+}
+
+#[tauri::command]
+pub async fn set_add_to_itunes(state: State<'_>, profile_id: String, on: bool) -> CmdResult<AppInfo> {
+    let mut inner = state.inner.lock().await;
+    let dest = on.then_some(Destination::ITunes);
+    inner.settings.set_destination(&profile_id, dest).map_err(profile_error)?;
+    save_settings(&state, &inner)?;
+    Ok(app_info_from(&state, &inner))
+}
+
+/// Stores the "Automatically Add to iTunes" folder. If the chosen folder
+/// doesn't look like it (and isn't a parent of it), asks for confirmation
+/// first by returning `ui.itunes_folder_wrong`; `force` stores it anyway.
+#[tauri::command]
+pub async fn choose_itunes_folder(state: State<'_>, path: PathBuf, force: bool) -> CmdResult<AppInfo> {
+    let check = itunes::check_folder(&path);
+    if !check.looks_right && !force {
+        return Err(Message::new("ui.itunes_folder_wrong"));
+    }
+    tracing::info!(folder = %check.path.display(), looks_right = check.looks_right, "iTunes folder chosen");
+    let mut inner = state.inner.lock().await;
+    inner.settings.itunes_folder = Some(check.path);
+    save_settings(&state, &inner)?;
+    Ok(app_info_from(&state, &inner))
 }
 
 #[tauri::command]

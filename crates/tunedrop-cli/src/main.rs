@@ -123,7 +123,7 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Plan { profile, out, paths } => {
             let target = Profile::from_spec(&profile).with_context(|| format!("unknown profile {profile}"))?;
             let report = batch::probe_all(&tools, &paths, parallel, &cancel).await;
-            for j in batch::plan(report.probed, &target, &out) {
+            for j in batch::plan(report.probed, &target, &out, batch::Layout::Library) {
                 println!("{}", j.source.path.display());
                 println!(
                     "    {} → {}{}",
@@ -148,7 +148,7 @@ async fn main() -> anyhow::Result<()> {
             for (f, e) in &report.failed {
                 eprintln!("✗ {}: {}", f.display(), cat.render(&e.message));
             }
-            let plan = batch::plan(report.probed, &target, &out);
+            let plan = batch::plan(report.probed, &target, &out, batch::Layout::Library);
             let names: Vec<String> = plan
                 .iter()
                 .map(|j| j.source.path.file_name().unwrap_or_default().to_string_lossy().into_owned())

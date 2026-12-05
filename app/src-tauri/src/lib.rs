@@ -20,6 +20,7 @@ pub struct Paths {
     pub settings: PathBuf,
     pub logs: PathBuf,
     pub default_save: PathBuf,
+    pub music_dir: PathBuf,
 }
 
 #[derive(Default)]
@@ -82,6 +83,7 @@ pub fn run() {
                 settings: config.join("settings.json"),
                 logs,
                 default_save: platform::default_save_folder(path.audio_dir().ok(), path.home_dir().ok()),
+                music_dir: path.audio_dir().or_else(|_| path.home_dir().map(|h| h.join("Music"))).unwrap_or_default(),
             };
             let settings = Settings::load(&paths.settings);
             let tools = Tools::locate().map_err(|e| e.detail);
@@ -109,6 +111,8 @@ pub fn run() {
             commands::set_default_profile,
             commands::set_save_folder,
             commands::save_report,
+            commands::set_add_to_itunes,
+            commands::choose_itunes_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunedrop");

@@ -7,6 +7,33 @@ pub fn itunes_supported() -> bool {
     cfg!(windows)
 }
 
+/// Whether iTunes (or the Apple Music app) is running, so it will pick up
+/// new songs now rather than the next time it opens.
+#[cfg(windows)]
+pub async fn itunes_running() -> bool {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = tokio::process::Command::new("tasklist")
+        .args(["/FO", "CSV", "/NH"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .await;
+    match out {
+        Ok(o) => {
+            let list = String::from_utf8_lossy(&o.stdout).to_ascii_lowercase();
+            list.contains("\"itunes.exe\"") || list.contains("\"applemusic.exe\"")
+        }
+        Err(e) => {
+            tracing::warn!("tasklist: {e}");
+            false
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub async fn itunes_running() -> bool {
+    false
+}
+
 /// Default "Save to a folder" location: `Music/Tunedrop` in the user's profile.
 pub fn default_save_folder(audio_dir: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
     audio_dir.or_else(|| home.map(|h| h.join("Music"))).unwrap_or_else(|| PathBuf::from(".")).join("Tunedrop")

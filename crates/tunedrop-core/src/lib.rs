@@ -7,6 +7,7 @@ pub mod batch;
 pub mod encode;
 pub mod error;
 pub mod ffmpeg;
+pub mod itunes;
 pub mod message;
 pub mod paths;
 pub mod probe;

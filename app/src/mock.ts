@@ -40,9 +40,11 @@ const sample: Music = {
 
 let current = music
 let profiles = builtIns
+let itunesFolder: string | null = null
+let itunesOn = true
 
 function info(): AppInfo {
-  return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: null, music: current, ffmpeg_ok: true }
+  return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: itunesFolder, itunes_picker_start: 'C:\\Users\\Dad\\Music\\iTunes\\iTunes Media', music: current, ffmpeg_ok: true }
 }
 
 function preview(): Preview {
@@ -52,7 +54,8 @@ function preview(): Preview {
     notes: ids.length > 5 ? [{ key: 'note.dsd', params: { khz: '44.1' } }] : [],
     refused: 0,
     conflicts: 0,
-    destination: { type: 'itunes_not_set', fallback: 'C:\\Users\\Dad\\Music\\Tunedrop' },
+    destination: itunesOn ? (itunesFolder ? { type: 'itunes', path: itunesFolder } : { type: 'itunes_not_set', fallback: 'C:\\Users\\Dad\\Music\\Tunedrop' }) : { type: 'folder', path: 'C:\\Users\\Dad\\Music\\Tunedrop' },
+    itunes_option: { on: itunesOn, possible: true, folder: itunesFolder },
   }
 }
 
@@ -89,9 +92,15 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
         }
         emit?.({ type: 'finished', id, outcome: { type: 'done', path: '', notes: [] } })
       }
-      const s: Summary = { done: ids.length, failed: 0, skipped: 0, cancelled: false, folder: 'C:\\Users\\Dad\\Music\\Tunedrop', failures: [] }
+      const s: Summary = { done: ids.length, failed: 0, skipped: 0, cancelled: false, folder: 'C:\\Users\\Dad\\Music\\Tunedrop', failures: [], itunes: itunesOn ? { running: false, added: 0, not_added: [], pending: ids.length } : null }
       return s
     }
+    case 'choose_itunes_folder':
+      itunesFolder = (args.path as string) + '\\Automatically Add to iTunes'
+      return info()
+    case 'set_add_to_itunes':
+      itunesOn = args.on as boolean
+      return info()
     case 'set_default_profile':
       profiles = profiles.map((p) => ({ ...p, is_default: p.id === args.id }))
       return info()

@@ -52,6 +52,7 @@ export type AppInfo = {
   profiles: Profile[]
   save_folder: string
   itunes_folder: string | null
+  itunes_picker_start: string
   music: Music
   ffmpeg_ok: boolean
 }
@@ -65,6 +66,8 @@ export type Preview = {
   refused: number
   conflicts: number
   destination: DestinationView
+  /** Absent where iTunes doesn't exist (Linux). */
+  itunes_option: { on: boolean; possible: boolean; folder: string | null } | null
 }
 export type OnConflict = 'skip' | 'keep_both' | 'replace'
 export type Outcome =
@@ -84,6 +87,7 @@ export type Summary = {
   cancelled: boolean
   folder: string
   failures: { file: string; message: Message }[]
+  itunes: { running: boolean; added: number; not_added: string[]; pending: number } | null
 }
 
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -111,6 +115,15 @@ export const api = {
   setDefaultProfile: (id: string) => call<AppInfo>('set_default_profile', { id }),
   setSaveFolder: (path: string) => call<AppInfo>('set_save_folder', { path }),
   saveReport: (path: string) => call<void>('save_report', { path }),
+  setAddToItunes: (profileId: string, on: boolean) => call<AppInfo>('set_add_to_itunes', { profileId, on }),
+  chooseItunesFolder: (path: string, force: boolean) => call<AppInfo>('choose_itunes_folder', { path, force }),
+}
+
+/** Fired when converting is done and Tunedrop waits for iTunes to take the songs. */
+export async function onItunesWait(handler: () => void): Promise<() => void> {
+  if (!inTauri) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen('itunes-wait', () => handler())
 }
 
 export async function onConvertEvent(handler: (e: ConvertEvent) => void): Promise<() => void> {
@@ -145,10 +158,10 @@ export async function pickFiles(folder: boolean): Promise<string[]> {
   return Array.isArray(r) ? r : [r]
 }
 
-export async function pickFolder(): Promise<string | null> {
-  if (!inTauri) return null
+export async function pickFolder(start?: string): Promise<string | null> {
+  if (!inTauri) return start ?? null
   const { open } = await import('@tauri-apps/plugin-dialog')
-  const r = await open({ directory: true })
+  const r = await open({ directory: true, defaultPath: start })
   return typeof r === 'string' ? r : null
 }
 

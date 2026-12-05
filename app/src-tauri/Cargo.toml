@@ -28,4 +28,4 @@ tokio-util = "0.7.20"
 tracing = "0.1.44"
 tracing-appender = "0.2.5"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
-tunedrop-core = { version = "0.1.0", path = "../../crates/tunedrop-core" }
+tunedrop-core = { path = "../../crates/tunedrop-core" }

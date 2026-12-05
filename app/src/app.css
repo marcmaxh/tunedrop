@@ -168,3 +168,9 @@ footer { margin-top: auto; padding-top: 0.5rem; }
 .form label { display: grid; gap: 0.2rem; }
 .form label.check { display: flex; gap: 0.5rem; align-items: center; }
 .path { background: var(--bg); padding: 0.4rem 0.6rem; border-radius: 8px; flex: 1; overflow-wrap: anywhere; }
+
+/* iTunes option */
+.itunes { display: flex; align-items: center; justify-content: center; gap: 0.75rem; flex-wrap: wrap; }
+.itunes label.check { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; cursor: pointer; }
+.itunes input[type='checkbox'] { width: 1.3rem; height: 1.3rem; }
+.result .check.bad { background: var(--warn); }

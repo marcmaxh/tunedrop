@@ -10,6 +10,8 @@
     onconvert,
     onadvanced,
     onfolder,
+    onitunes,
+    onitunesfolder,
   }: {
     info: AppInfo
     preview: Preview | null
@@ -18,6 +20,9 @@
     onconvert: (c: OnConflict) => void
     onadvanced: () => void
     onfolder: () => void
+    onitunes: (on: boolean) => void
+    /** Pick the iTunes folder; resolves true once one is set. */
+    onitunesfolder: () => Promise<boolean>
   } = $props()
 
   let asking = $state(false)
@@ -27,16 +32,13 @@
   const total = $derived(preview?.tracks.length ?? 0)
   const nothing = $derived(!!preview && preview.refused === total)
   const refusalReason = $derived(preview?.tracks.find((tr) => tr.refused)?.summary)
+  const it = $derived(preview?.itunes_option ?? null)
+  const toItunes = $derived(!!it && it.on && it.possible)
+  const savePath = $derived(info.save_folder)
 
-  function destinationText(): string {
-    const d = preview?.destination
-    if (!d) return ''
-    if (d.type === 'itunes') return t('ui.save_to', { path: d.path })
-    if (d.type === 'itunes_not_set') return t('ui.itunes_later', { path: d.fallback })
-    return t('ui.save_to', { path: d.path })
-  }
-
-  function go() {
+  async function go() {
+    // The iTunes folder is asked for once, right when it's first needed.
+    if (toItunes && !it?.folder && !(await onitunesfolder())) return
     if (preview && preview.conflicts > 0) asking = true
     else onconvert('skip')
   }
@@ -65,10 +67,32 @@
       <span>{t('ui.convert')}</span>
       <span class="sub">{current?.name}</span>
     </button>
-    <p class="muted center">
-      {destinationText()}
-      {#if preview?.destination.type !== 'itunes'}<button class="link" onclick={onfolder}>{t('ui.change')}</button>{/if}
-    </p>
+
+    {#if it}
+      <div class="itunes">
+        <label class="check big">
+          <input type="checkbox" checked={it.on} disabled={!it.possible} onchange={(e) => onitunes(e.currentTarget.checked)} />
+          {t('ui.add_to_itunes')}
+        </label>
+        {#if it.on && !it.possible}
+          <span class="muted">{t('ui.itunes_not_possible', { path: savePath })}</span>
+        {:else if it.on && !it.folder}
+          <button class="secondary" onclick={onitunesfolder}>{t('ui.itunes_choose')}</button>
+        {:else if it.on}
+          <span class="muted">{t('ui.itunes_on')}</span>
+          <button class="link small" onclick={onitunesfolder}>{t('ui.itunes_change')}</button>
+        {/if}
+      </div>
+      {#if it.on && it.possible && !it.folder}<p class="muted center small">{t('ui.itunes_choose_hint')}</p>{/if}
+    {/if}
+
+    {#if !toItunes}
+      <p class="muted center">
+        {t('ui.save_to', { path: savePath })}
+        <button class="link" onclick={onfolder}>{t('ui.change')}</button>
+      </p>
+    {/if}
+
     <div class="row wrap center">
       <span class="muted">{t('ui.other_choices')}</span>
       {#each others as p (p.id)}

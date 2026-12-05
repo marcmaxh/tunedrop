@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import { api, onConvertEvent, onDrop, pickFiles, pickFolder, pickReportPath, type AppInfo, type Music, type Preview, type Summary, type OnConflict, type ConvertEvent } from './api'
+  import { api, confirmDialog, onConvertEvent, onDrop, onItunesWait, pickFiles, pickFolder, pickReportPath, type AppInfo, type Music, type Preview, type Summary, type OnConflict, type ConvertEvent } from './api'
   import { t, tm, type Message } from './i18n'
   import DropZone from './lib/DropZone.svelte'
   import AlbumCard from './lib/AlbumCard.svelte'
@@ -28,6 +28,7 @@
   let finished = $state(0)
   let analysing = $state(false)
   let cancelling = $state(false)
+  let waitingItunes = $state(false)
   let summary = $state<Summary | null>(null)
 
   const hasMusic = $derived(music.track_count > 0)
@@ -101,6 +102,7 @@
     finished = 0
     analysing = false
     cancelling = false
+    waitingItunes = false
     error = null
     try {
       summary = await api.convert(selected, onConflict)
@@ -124,6 +126,32 @@
       notice = t('ui.report_saved')
     } catch (e) {
       fail(e)
+    }
+  }
+
+  async function setAddToItunes(on: boolean) {
+    try {
+      setInfo(await api.setAddToItunes(selected, on))
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  /** Asks for iTunes's watched folder; true once one is stored. */
+  async function chooseItunesFolder(): Promise<boolean> {
+    if (!info) return false
+    const f = await pickFolder(info.itunes_folder ?? info.itunes_picker_start)
+    if (!f) return false
+    try {
+      setInfo(await api.chooseItunesFolder(f, false))
+      return true
+    } catch (e) {
+      if ((e as Message)?.key === 'ui.itunes_folder_wrong' && (await confirmDialog(t('ui.itunes_folder_wrong')))) {
+        setInfo(await api.chooseItunesFolder(f, true))
+        return true
+      }
+      if ((e as Message)?.key !== 'ui.itunes_folder_wrong') fail(e)
+      return false
     }
   }
 
@@ -151,6 +179,7 @@
       music = i.music
       if (!i.ffmpeg_ok) error = { key: 'error.ffmpeg_missing' }
       unlisten.push(await onConvertEvent(onEvent))
+      unlisten.push(await onItunesWait(() => (waitingItunes = true)))
       unlisten.push(await onDrop({ hover: (on) => (hover = on), drop: add }))
     })()
     return () => unlisten.forEach((u) => u())
@@ -174,7 +203,7 @@
   {/if}
 
   {#if stage === 'converting'}
-    <Progress total={music.track_count} {finished} {fractions} {analysing} {cancelling} oncancel={cancel} />
+    <Progress total={music.track_count} {finished} {fractions} {analysing} {cancelling} waiting={waitingItunes} oncancel={cancel} />
   {:else if stage === 'done' && summary}
     <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
   {:else if !hasMusic}
@@ -220,6 +249,8 @@
         onconvert={convert}
         onadvanced={() => (showAdvanced = true)}
         onfolder={changeFolder}
+        onitunes={setAddToItunes}
+        onitunesfolder={chooseItunesFolder}
       />
     {/if}
   {/if}

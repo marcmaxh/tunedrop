@@ -130,6 +130,24 @@ pub struct PreviewView {
     pub refused: usize,
     pub conflicts: usize,
     pub destination: DestinationView,
+    /// The "Add to iTunes" switch; absent where iTunes doesn't exist (Linux).
+    pub itunes_option: Option<ItunesOption>,
+}
+
+#[derive(Serialize)]
+pub struct ItunesOption {
+    pub on: bool,
+    /// iTunes can import this profile's format.
+    pub possible: bool,
+    pub folder: Option<PathBuf>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ItunesResult {
+    pub running: bool,
+    pub added: usize,
+    pub not_added: Vec<String>,
+    pub pending: usize,
 }
 
 #[derive(Serialize, Clone)]
@@ -148,6 +166,7 @@ pub struct ConvertSummary {
     pub cancelled: bool,
     pub folder: PathBuf,
     pub failures: Vec<FailureView>,
+    pub itunes: Option<ItunesResult>,
 }
 
 #[derive(Serialize, Clone)]

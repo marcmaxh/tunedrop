@@ -16,11 +16,19 @@ pub struct Settings {
     pub save_folder: Option<PathBuf>,
     /// The "Automatically Add to iTunes" folder, chosen by the user.
     pub itunes_folder: Option<PathBuf>,
+    /// "Add to iTunes" switched on/off for built-in profiles (which are not stored).
+    pub destination_overrides: std::collections::BTreeMap<String, Option<Destination>>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { custom_profiles: vec![], default_profile: "mp3-best".into(), save_folder: None, itunes_folder: None }
+        Settings {
+            custom_profiles: vec![],
+            default_profile: "mp3-best".into(),
+            save_folder: None,
+            itunes_folder: None,
+            destination_overrides: Default::default(),
+        }
     }
 }
 
@@ -52,8 +60,24 @@ impl Settings {
     /// Built-ins first, then the user's own, default marked by id.
     pub fn profiles(&self) -> Vec<Profile> {
         let mut all = Profile::built_ins();
+        for p in &mut all {
+            if let Some(d) = self.destination_overrides.get(&p.id) {
+                p.destination = d.clone();
+            }
+        }
         all.extend(self.custom_profiles.iter().cloned());
         all
+    }
+
+    /// Switches "Add to iTunes" on or off for a profile (`None` = save to the folder).
+    pub fn set_destination(&mut self, id: &str, destination: Option<Destination>) -> Result<(), ProfileError> {
+        if Profile::built_ins().iter().any(|p| p.id == id) {
+            self.destination_overrides.insert(id.to_owned(), destination);
+            return Ok(());
+        }
+        let p = self.custom_profiles.iter_mut().find(|p| p.id == id).ok_or(ProfileError::NotFound)?;
+        p.destination = destination;
+        Ok(())
     }
 
     pub fn profile(&self, id: &str) -> Option<Profile> {
@@ -207,6 +231,23 @@ mod tests {
         assert_eq!(Settings::load(&path), s);
         std::fs::write(&path, b"{ broken").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
+    }
+
+    #[test]
+    fn add_to_itunes_can_be_switched_for_built_ins_and_own_profiles() {
+        let mut s = Settings::default();
+        assert_eq!(s.profile("mp3-best").unwrap().destination, Some(Destination::ITunes));
+        s.set_destination("mp3-best", None).unwrap();
+        assert_eq!(s.profile("mp3-best").unwrap().destination, None);
+        let id = s.add_profile(custom("Mine")).unwrap();
+        s.set_destination(&id, Some(Destination::ITunes)).unwrap();
+        assert_eq!(s.profile(&id).unwrap().destination, Some(Destination::ITunes));
+        assert_eq!(s.set_destination("nope", None), Err(ProfileError::NotFound));
+        // Survives a save/load.
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.json");
+        s.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).profile("mp3-best").unwrap().destination, None);
     }
 
     #[test]

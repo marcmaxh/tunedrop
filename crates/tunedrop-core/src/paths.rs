@@ -75,6 +75,17 @@ pub fn file_name(tags: &TagSet, fallback_title: &str, ext: &str) -> String {
     format!("{name}.{ext}")
 }
 
+/// One flat file for iTunes's watched folder: `Artist - Album - 01 Title.ext`.
+/// iTunes files songs by their tags; the name only has to be unique.
+pub fn flat_name(tags: &TagSet, fallback_title: &str, fallback_album: &str, ext: &str) -> String {
+    let artist = tags.album_artist.clone().or_else(|| tags.artist.clone()).unwrap_or_else(|| "Unknown Artist".into());
+    let album = tags.album.clone().unwrap_or_else(|| fallback_album.to_owned());
+    let file = file_name(tags, fallback_title, ext);
+    let stem = file.strip_suffix(&format!(".{ext}")).unwrap_or(&file);
+    let name = sanitize_component(&format!("{artist} - {album} - {stem}"), 2 * MAX_COMPONENT_CHARS);
+    format!("{name}.{ext}")
+}
+
 /// `name (2).ext`, `name (3).ext`, … — for "keep both" when a file exists.
 pub fn numbered_variant(path: &Path, n: u32) -> PathBuf {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -141,6 +152,19 @@ mod tests {
             library_path(&empty, "track 3", "My Folder", "m4a"),
             PathBuf::from("Unknown Artist/My Folder/track 3.m4a")
         );
+    }
+
+    #[test]
+    fn flat_names_for_itunes() {
+        let t = TagSet {
+            title: Some("So What".into()),
+            artist: Some("Miles Davis".into()),
+            album: Some("Kind of Blue".into()),
+            track: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(flat_name(&t, "x", "y", "mp3"), "Miles Davis - Kind of Blue - 01 So What.mp3");
+        assert_eq!(flat_name(&TagSet::default(), "track", "Folder", "m4a"), "Unknown Artist - Folder - track.m4a");
     }
 
     #[test]

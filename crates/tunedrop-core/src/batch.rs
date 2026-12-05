@@ -140,8 +140,18 @@ fn parent_name(p: &Path) -> String {
         .unwrap_or_else(|| "Unknown Album".into())
 }
 
+/// How finished files are arranged in the destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layout {
+    /// `Artist/Album/01 Title.ext`
+    Library,
+    /// `Artist - Album - 01 Title.ext`, all in one folder (iTunes's watched folder).
+    Flat,
+}
+
 /// Decides every track and its destination under `dest_root`.
-pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path) -> Vec<Job> {
+pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path, layout: Layout) -> Vec<Job> {
     let mut used: HashSet<PathBuf> = HashSet::new();
     probed
         .into_iter()
@@ -153,7 +163,10 @@ pub fn plan(probed: Vec<Probed>, target: &Target, dest_root: &Path) -> Vec<Job> 
                 tags.title = Some(stem(&source.path));
             }
             let ext = decision.output_extension().unwrap_or("mp3");
-            let rel = paths::library_path(&tags, &stem(&source.path), &parent_name(&source.path), ext);
+            let rel = match layout {
+                Layout::Library => paths::library_path(&tags, &stem(&source.path), &parent_name(&source.path), ext),
+                Layout::Flat => paths::flat_name(&tags, &stem(&source.path), &parent_name(&source.path), ext).into(),
+            };
             let base = dest_root.join(rel);
             let mut final_path = base.clone();
             // Two songs in this batch with the same name: number the later one.

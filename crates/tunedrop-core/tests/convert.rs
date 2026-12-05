@@ -372,7 +372,7 @@ async fn cancelling_leaves_no_partial_files() {
     let cancel = CancellationToken::new();
     let report = batch::probe_all(&tools, &inputs, 4, &cancel).await;
     let out = d.path().join("out");
-    let jobs = batch::plan(report.probed, &target("mp3-v0"), &out);
+    let jobs = batch::plan(report.probed, &target("mp3-v0"), &out, batch::Layout::Library);
     let c2 = cancel.clone();
     let sink = Arc::new(move |e: Event| {
         if let Event::Progress { fraction, .. } = e
@@ -438,4 +438,82 @@ fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+/// Delivery into iTunes's watched folder: flat names, prepared next to (not
+/// inside) the folder, and nothing but finished files ever appears in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn itunes_delivery_is_flat_and_complete() {
+    use tunedrop_core::itunes;
+    let d = tmp();
+    let media = d.path().join("iTunes Media");
+    let auto = media.join("Automatically Add to iTunes");
+    std::fs::create_dir_all(auto.join(itunes::NOT_ADDED)).unwrap();
+    let album = d.path().join("Album");
+    std::fs::create_dir(&album).unwrap();
+    for (i, title) in ["One", "Two"].iter().enumerate() {
+        tone(
+            &album.join(format!("{i}.flac")),
+            44_100,
+            1.0,
+            2,
+            &[
+                "-c:a",
+                "flac",
+                "-metadata",
+                &format!("title={title}"),
+                "-metadata",
+                "artist=A",
+                "-metadata",
+                "album=B",
+                "-metadata",
+                &format!("track={}", i + 1),
+            ],
+        );
+    }
+    let tools = tools();
+    let cancel = CancellationToken::new();
+    let report = batch::probe_all(&tools, std::slice::from_ref(&album), 2, &cancel).await;
+    let jobs = batch::plan(report.probed, &target("mp3-best"), &auto, batch::Layout::Flat);
+    // Watch the folder while converting: only complete .mp3 files may ever show up.
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (seen2, auto2) = (seen.clone(), auto.clone());
+    let watcher = tokio::spawn(async move {
+        for _ in 0..200 {
+            if let Ok(rd) = std::fs::read_dir(&auto2) {
+                for e in rd.flatten() {
+                    seen2.lock().unwrap().push(e.file_name().to_string_lossy().into_owned());
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    });
+    let since = std::time::SystemTime::now();
+    let opts = RunOptions { parallel: 2, on_conflict: OnConflict::Skip, staging_parent: media.clone() };
+    let results = batch::run(&tools, jobs, opts, cancel, Arc::new(|_: Event| {})).await;
+    watcher.await.unwrap();
+    let delivered: Vec<PathBuf> = results
+        .iter()
+        .map(|(_, o)| match o {
+            Outcome::Done { path, .. } => path.clone(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let names: Vec<String> = delivered.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, ["A - B - 01 One.mp3", "A - B - 02 Two.mp3"]);
+    assert!(delivered.iter().all(|p| p.parent() == Some(auto.as_path())));
+    for name in seen.lock().unwrap().iter() {
+        assert!(name == itunes::NOT_ADDED || names.contains(name), "unexpected file in iTunes folder: {name}");
+    }
+    // No staging folder left next to it.
+    assert!(
+        std::fs::read_dir(&media).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with(".tunedrop"))
+    );
+
+    // Simulate iTunes: takes the first, rejects the second.
+    std::fs::remove_file(&delivered[0]).unwrap();
+    std::fs::rename(&delivered[1], auto.join(itunes::NOT_ADDED).join(&names[1])).unwrap();
+    let s = itunes::status(&auto, &delivered, since);
+    assert_eq!(s.added, vec![delivered[0].clone()]);
+    assert_eq!(s.not_added, vec![delivered[1].clone()]);
 }

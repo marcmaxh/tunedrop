@@ -4,8 +4,8 @@ A simple music converter for Windows: drop albums in, click once, and find
 correctly tagged songs in iTunes. Built for one person who should never have to
 learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 
-> Status: **Milestone 2** — desktop app (Tauri + Svelte), profiles, Windows
-> installer with automatic updates. iTunes auto-add comes in Milestone 3.
+> Status: **Milestone 3** — desktop app with profiles, automatic updates and
+> iTunes auto-add. Next: metadata lookup (MusicBrainz).
 
 ## What it does
 

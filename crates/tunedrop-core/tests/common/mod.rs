@@ -112,7 +112,7 @@ pub async fn convert(inputs: &[PathBuf], target: &Target, out: &Path, on_conflic
     let tools = tools();
     let cancel = CancellationToken::new();
     let report = batch::probe_all(&tools, inputs, 4, &cancel).await;
-    let jobs = batch::plan(report.probed, target, out);
+    let jobs = batch::plan(report.probed, target, out, batch::Layout::Library);
     let opts = RunOptions { parallel: 4, on_conflict, staging_parent: out.to_path_buf() };
     let results = batch::run(&tools, jobs.clone(), opts, cancel, Arc::new(|_: Event| {})).await;
     jobs.into_iter().zip(results).map(|(j, (_, o))| (j, o)).collect()

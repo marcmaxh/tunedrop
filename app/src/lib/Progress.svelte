@@ -7,6 +7,7 @@
     fractions,
     analysing,
     cancelling,
+    waiting,
     oncancel,
   }: {
     total: number
@@ -14,6 +15,7 @@
     fractions: Record<number, number>
     analysing: boolean
     cancelling: boolean
+    waiting: boolean
     oncancel: () => void
   } = $props()
 
@@ -21,10 +23,10 @@
 </script>
 
 <section class="progress">
-  <h1>{t('ui.converting', { done: finished, total })}</h1>
+  <h1>{waiting ? t('ui.waiting_itunes') : t('ui.converting', { done: finished, total })}</h1>
   <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(overall * 100)}>
     <div style:width="{Math.round(overall * 100)}%"></div>
   </div>
   {#if analysing}<p class="muted">{t('ui.analysing')}</p>{/if}
-  <button class="secondary" onclick={oncancel} disabled={cancelling}>{cancelling ? t('ui.cancelling') : t('ui.cancel')}</button>
+  {#if !waiting}<button class="secondary" onclick={oncancel} disabled={cancelling}>{cancelling ? t('ui.cancelling') : t('ui.cancel')}</button>{/if}
 </section>

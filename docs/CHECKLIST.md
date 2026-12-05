@@ -40,7 +40,14 @@ milestone (and after FFmpeg or Tauri upgrades).
 
 ## iTunes (milestone 3)
 
-- [ ] Choose the "Automatically Add to iTunes" folder once; it's remembered.
+- [ ] First Convert with "Add to iTunes" on asks for the folder; the picker opens in Music › iTunes › iTunes Media.
+- [ ] Picking "iTunes Media" or "iTunes" (one level too high) still finds "Automatically Add to iTunes".
+- [ ] Picking an unrelated folder asks "Use it anyway?".
+- [ ] The chosen folder is remembered after restarting Tunedrop.
+- [ ] With iTunes open: "Handing the songs to iTunes…", then "N songs added to iTunes."
+- [ ] Untick "Add to iTunes": songs go to the save folder instead; the choice is remembered for that profile.
+- [ ] A FLAC profile shows "iTunes can't play this format" and saves to the folder.
+- [ ] Drop an unsupported file into the iTunes folder by hand once, to see how iTunes uses "Not Added" (dated subfolders or not).
 - [ ] Converted songs appear in iTunes with cover, album artist, track/disc numbers.
 - [ ] Sync to iPhone: covers and album grouping correct on the phone.
 - [ ] With iTunes closed: songs appear next time iTunes opens.
