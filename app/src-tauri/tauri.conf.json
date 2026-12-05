@@ -36,7 +36,7 @@
     "publisher": "Marc",
     "shortDescription": "Convert music for iTunes",
     "longDescription": "Drop albums in, click once, and find correctly tagged songs in iTunes.",
-    "copyright": "GPL-3.0-or-later. Includes FFmpeg (GPL).",
+    "copyright": "GPL-3.0-or-later. Includes FFmpeg (LGPL), LAME and SoX Resampler (LGPL).",
     "category": "Music",
     "icon": [
       "icons/32x32.png",

@@ -4,9 +4,10 @@ A simple music converter for Windows: drop albums in, click once, and find
 correctly tagged songs in iTunes. Built for one person who should never have to
 learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 
-> Status: **Milestone 5** — desktop app with profiles, automatic updates,
-> iTunes auto-add, album details from MusicBrainz, and splitting albums
-> stored as one file. Next: DSD tuning and polish.
+> Status: **Milestone 6 (complete)** — desktop app with profiles, automatic
+> updates, iTunes auto-add, album details from MusicBrainz, splitting albums
+> stored as one file, and a small installer. Possible later: AcoustID
+> fingerprinting, Linux packages.
 
 ## What it does
 
@@ -60,10 +61,14 @@ npx tauri dev          # app with hot reload
 npm run dev            # UI only, in a browser, with a mock backend
 ```
 
-CI runs the tests on Linux and on Windows with the same BtbN FFmpeg 9.1 build
-that will be bundled with the app.
+CI builds the small FFmpeg (cached), then runs every test on Linux and on
+Windows with it as the FFmpeg Tunedrop uses, so the installer ships exactly
+what was tested.
 
 ## License
 
-GPL-3.0-or-later. Tunedrop bundles a GPL build of [FFmpeg](https://ffmpeg.org)
-([source](https://github.com/BtbN/FFmpeg-Builds)).
+GPL-3.0-or-later. Tunedrop bundles a small LGPL build of [FFmpeg](https://ffmpeg.org) 9.1
+with [LAME](https://lame.sourceforge.io) and the [SoX Resampler](https://sourceforge.net/projects/soxr/),
+built from their release sources by [`scripts/build-ffmpeg.sh`](scripts/build-ffmpeg.sh)
+(only the audio formats Tunedrop uses, about 7 MB). Tests also use a full
+FFmpeg to create test files.

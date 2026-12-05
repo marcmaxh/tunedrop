@@ -466,12 +466,19 @@ pub async fn save_report(state: State<'_>, path: PathBuf) -> CmdResult<()> {
         inner.settings.save_folder.clone().unwrap_or(state.paths.default_save.clone()).display()
     );
     let problems: Vec<_> = inner.problems.iter().map(|(p, m, d)| (p, &m.key, d)).collect();
+    let splits: Vec<_> = inner
+        .splits
+        .iter()
+        .map(|(p, s)| (p, s.enabled, s.plan.source, s.plan.tracks.iter().map(|t| t.start).collect::<Vec<_>>()))
+        .collect();
     let entries = [
         ("system.txt", system),
         ("settings.json", to_json(&inner.settings)),
         ("tracks.json", to_json(&inner.tracks)),
         ("unreadable.json", to_json(&problems)),
         ("last-conversion.json", to_json(&inner.last_results)),
+        ("edited-tags.json", to_json(&inner.edits)),
+        ("splits.json", to_json(&splits)),
     ];
     report::write_report(&path, Some(&state.paths.logs), &entries).map_err(|e| {
         tracing::error!("report: {e}");

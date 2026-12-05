@@ -672,3 +672,34 @@ async fn aac_split_has_exact_length_and_itunes_gapless_tag() {
     assert_eq!(total as usize, pcm(&src).len() / 4);
     assert_eq!(tunedrop_core::gapless::read(&parts[0]).unwrap().samples, 10 * 44_100 + 13 * 588);
 }
+
+/// Level (dBFS RMS) of a file after an audio filter, measured with the full FFmpeg.
+fn rms_db(path: &std::path::Path, filter: &str) -> f64 {
+    let t = fixture_tools();
+    let af = format!("{filter}astats=measure_perchannel=none:measure_overall=RMS_level");
+    let out = std::process::Command::new(&t.ffmpeg)
+        .args(["-hide_banner", "-nostats", "-i"])
+        .arg(path)
+        .args(["-af", &af, "-f", "null", "-"])
+        .output()
+        .unwrap();
+    let log = String::from_utf8_lossy(&out.stderr);
+    let line = log.lines().find(|l| l.contains("RMS level dB:")).expect("astats output");
+    let v = line.split("RMS level dB:").nth(1).unwrap().trim();
+    if v == "-inf" { f64::NEG_INFINITY } else { v.parse().unwrap() }
+}
+
+/// DSD carries strong noise above the audio band (noise shaping). The
+/// conversion must filter it out rather than pass it to amplifiers.
+#[tokio::test(flavor = "multi_thread")]
+async fn dsd_ultrasonic_noise_is_filtered() {
+    let d = tmp();
+    let src = d.path().join("n.dsf");
+    write_dsf(&src, 3.0, 2, 0.5);
+    let (_, p) = convert_one(&src, "flac", &d.path().join("o")).await;
+    let signal = rms_db(&p, "");
+    let ultrasonic = rms_db(&p, "highpass=f=36000:poles=2,highpass=f=36000:poles=2,");
+    eprintln!("signal {signal:.1} dBFS, above 36 kHz {ultrasonic:.1} dBFS");
+    assert!(signal > -12.0, "the 1 kHz tone survives: {signal}");
+    assert!(ultrasonic < signal - 60.0, "ultrasonic noise removed: {ultrasonic} vs {signal}");
+}

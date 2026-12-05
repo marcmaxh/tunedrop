@@ -73,3 +73,10 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] The editor proposes times (from the track list online, or pauses with a warning); "▶ Listen" plays a few seconds around each point.
 - [ ] Converted songs from a continuous (live/gapless) album play without gaps or clicks in iTunes — MP3 and AAC.
 - [ ] Gapless playback on the iPhone for the same album.
+
+## Polish (milestone 6)
+
+- [ ] The installer is now about 10 MB instead of 99 MB; installing and updating still work.
+- [ ] A DSD album (DSF) to Apple Lossless: plays in iTunes, sounds as loud as normal CDs, no hiss or distortion.
+- [ ] Every format he has (FLAC, DSF, MP3, M4A, WMA, APE…) still converts with the small FFmpeg.
+- [ ] Nowhere on screen shows raw text like "ui.something".

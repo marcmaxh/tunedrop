@@ -26,7 +26,7 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/tunedrop.key.passwor
 3. `git tag v0.2.0 && git push origin main v0.2.0`
 
 The **Release** workflow tests the core on Windows, builds the installer with
-the bundled FFmpeg, and publishes `Tunedrop_<version>_x64-setup.exe` plus
+the small FFmpeg (built by the FFmpeg workflow and tested in the same run), and publishes `Tunedrop_<version>_x64-setup.exe` plus
 `latest.json`. The tag must match the version, or the workflow stops.
 
 ## Notes
