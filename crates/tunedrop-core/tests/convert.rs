@@ -658,12 +658,17 @@ async fn cue_split_to_mp3_keeps_exact_length_for_gapless_playback() {
 #[tokio::test(flavor = "multi_thread")]
 async fn aac_split_has_exact_length_and_itunes_gapless_tag() {
     let (_d, src, parts) = split_album("aac-256").await;
-    let lens: Vec<usize> = parts.iter().map(|p| pcm(p).len() / 4).collect();
-    assert_eq!(lens.iter().sum::<usize>(), pcm(&src).len() / 4);
-    for (p, len) in parts.iter().zip(&lens) {
+    // What players use: the edit list and iTunSMPB must describe exactly the
+    // original samples. (Older FFmpeg builds ignore the edit list when
+    // decoding, so decoded lengths aren't compared here.)
+    let mut total = 0u64;
+    for p in &parts {
         let g = tunedrop_core::gapless::read(p).expect("edit list");
-        assert_eq!(g.samples as usize, *len);
+        assert_eq!(g.priming, 1024);
         let smpb = Checked::of(p).tag("iTunSMPB").expect("iTunSMPB written");
-        assert!(smpb.contains(&format!("{:016X}", len)), "{smpb}");
+        assert!(smpb.contains(&format!("{:016X}", g.samples)), "{smpb}");
+        total += g.samples;
     }
+    assert_eq!(total as usize, pcm(&src).len() / 4);
+    assert_eq!(tunedrop_core::gapless::read(&parts[0]).unwrap().samples, 10 * 44_100 + 13 * 588);
 }
