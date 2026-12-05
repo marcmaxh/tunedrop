@@ -62,7 +62,7 @@ set(CMAKE_FIND_ROOT_PATH /usr/${HOST})
 EOF
   cmake -S "soxr-${SOXR_VERSION}-Source" -B soxr-build -DCMAKE_TOOLCHAIN_FILE="$WORK/toolchain.cmake" \
     -DCMAKE_INSTALL_PREFIX="$DEPS" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF \
-    -DWITH_OPENMP=OFF -DWITH_LSR_BINDINGS=OFF >/dev/null
+    -DWITH_OPENMP=OFF -DWITH_LSR_BINDINGS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 >/dev/null
   cmake --build soxr-build -j"$JOBS" >/dev/null && cmake --install soxr-build >/dev/null
   cd "ffmpeg-${FFMPEG_VERSION}"
   PKG_CONFIG_PATH="$DEPS/lib/pkgconfig" ./configure "${COMMON[@]}" \
