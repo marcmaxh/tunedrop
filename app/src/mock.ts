@@ -57,7 +57,7 @@ let itunesFolder: string | null = null
 let itunesOn = true
 
 function info(): AppInfo {
-  return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: itunesFolder, itunes_picker_start: 'C:\\Users\\Dad\\Music\\iTunes\\iTunes Media', music: current, ffmpeg_ok: true }
+  return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: itunesFolder, itunes_picker_start: 'C:\\Users\\Dad\\Music\\iTunes\\iTunes Media', pick_start: 'C:\\Users\\Dad\\Downloads', music: current, ffmpeg_ok: true }
 }
 
 function preview(): Preview {

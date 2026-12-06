@@ -60,6 +60,7 @@ export type AppInfo = {
   itunes_supported: boolean
   profiles: Profile[]
   save_folder: string
+  pick_start: string
   itunes_folder: string | null
   itunes_picker_start: string
   music: Music
@@ -185,6 +186,7 @@ export const api = {
   saveReport: (path: string) => call<void>('save_report', { path }),
   setAddToItunes: (profileId: string, on: boolean) => call<AppInfo>('set_add_to_itunes', { profileId, on }),
   setProfileFolder: (profileId: string, path: string) => call<AppInfo>('set_profile_folder', { profileId, path }),
+  setPickFolder: (path: string) => call<AppInfo>('set_pick_folder', { path }),
   chooseItunesFolder: (path: string, force: boolean) => call<AppInfo>('choose_itunes_folder', { path, force }),
   review: (key: string, edition: string | null) => call<Review>('review', { key, edition }),
   applyReview: (key: string, tracks: { id: number; tags: TagSet }[], coverFrom: string | null) =>
@@ -256,10 +258,11 @@ export async function onDrop(handlers: { hover: (on: boolean) => void; drop: (pa
   })
 }
 
-export async function pickFiles(folder: boolean): Promise<string[]> {
+/** Song/folder picker; always opens in `start` (not wherever it was last). */
+export async function pickFiles(folder: boolean, start?: string): Promise<string[]> {
   if (!inTauri) return ['/music/Album']
   const { open } = await import('@tauri-apps/plugin-dialog')
-  const r = await open({ multiple: !folder, directory: folder })
+  const r = await open({ multiple: !folder, directory: folder, defaultPath: start })
   if (!r) return []
   return Array.isArray(r) ? r : [r]
 }

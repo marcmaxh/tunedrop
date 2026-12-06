@@ -18,6 +18,8 @@ pub struct Settings {
     pub itunes_folder: Option<PathBuf>,
     /// Where YouTube downloads go (default: the save folder's "YouTube" subfolder).
     pub youtube_folder: Option<PathBuf>,
+    /// Where "Choose songs…" / "Choose a folder…" always open (default: Downloads).
+    pub pick_folder: Option<PathBuf>,
     /// "Add to iTunes" switched on/off for built-in profiles (which are not stored).
     pub destination_overrides: std::collections::BTreeMap<String, Option<Destination>>,
 }
@@ -30,6 +32,7 @@ impl Default for Settings {
             save_folder: None,
             itunes_folder: None,
             youtube_folder: None,
+            pick_folder: None,
             destination_overrides: Default::default(),
         }
     }

@@ -50,6 +50,8 @@ pub struct AppInfo {
     itunes_supported: bool,
     profiles: Vec<ProfileView>,
     save_folder: PathBuf,
+    /// Where the song/folder pickers always open.
+    pick_start: PathBuf,
     itunes_folder: Option<PathBuf>,
     /// Where the iTunes folder picker opens.
     itunes_picker_start: PathBuf,
@@ -69,6 +71,12 @@ fn app_info_from(state: &State<'_>, inner: &Inner) -> AppInfo {
             .map(|p| ProfileView { is_default: p.id == default, profile: p })
             .collect(),
         save_folder: inner.settings.save_folder.clone().unwrap_or_else(|| state.paths.default_save.clone()),
+        pick_start: inner
+            .settings
+            .pick_folder
+            .clone()
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| state.paths.downloads.clone()),
         itunes_folder: inner.settings.itunes_folder.clone(),
         itunes_picker_start: itunes::picker_start(&state.paths.music_dir),
         music: view::music(inner),
@@ -347,6 +355,15 @@ async fn watch_itunes(
         not_added: s.not_added.iter().map(file).collect(),
         pending: s.pending.len(),
     }
+}
+
+/// Where "Choose songs…" and "Choose a folder…" always open.
+#[tauri::command]
+pub async fn set_pick_folder(state: State<'_>, path: PathBuf) -> CmdResult<AppInfo> {
+    let mut inner = state.inner.lock().await;
+    inner.settings.pick_folder = Some(path);
+    save_settings(&state, &inner)?;
+    Ok(app_info_from(&state, &inner))
 }
 
 /// Gives a profile its own folder ("Save to a folder" for that choice only).

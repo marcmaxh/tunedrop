@@ -172,6 +172,18 @@
       <button class="primary" onclick={create} disabled={!name.trim()}>{t('ui.save')}</button>
     </div>
 
+    <h2>{t('ui.pick_folder')}</h2>
+    <div class="row">
+      <code class="path">{info.pick_start}</code>
+      <button
+        class="secondary"
+        onclick={async () => {
+          const f = await pickFolder(info.pick_start)
+          if (f) run(api.setPickFolder(f))
+        }}>{t('ui.change')}</button
+      >
+    </div>
+
     <h2>{t('ui.save_folder')}</h2>
     <div class="row">
       <code class="path">{info.save_folder}</code>

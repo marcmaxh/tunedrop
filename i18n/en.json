@@ -217,5 +217,6 @@
   "ui.yt.done": "{count} songs downloaded. They're now in your list, ready to convert.",
   "ui.yt.new_search": "Search again",
   "ui.yt.more": "and {count} more",
-  "ui.yt.show_music": "Show my music"
+  "ui.yt.show_music": "Show my music",
+  "ui.pick_folder": "\"Choose songs…\" always opens in"
 }

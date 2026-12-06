@@ -26,6 +26,8 @@ pub struct Paths {
     pub music_dir: PathBuf,
     /// yt-dlp and Deno, downloaded on first use.
     pub tools: PathBuf,
+    /// The user's Downloads folder (where the pickers open by default).
+    pub downloads: PathBuf,
 }
 
 #[derive(Default)]
@@ -125,6 +127,10 @@ pub fn run() {
                 default_save: platform::default_save_folder(path.audio_dir().ok(), path.home_dir().ok()),
                 music_dir: path.audio_dir().or_else(|_| path.home_dir().map(|h| h.join("Music"))).unwrap_or_default(),
                 tools: path.app_local_data_dir()?.join("tools"),
+                downloads: path
+                    .download_dir()
+                    .or_else(|_| path.home_dir().map(|h| h.join("Downloads")))
+                    .unwrap_or_default(),
             };
             let settings = Settings::load(&paths.settings);
             let tools = Tools::locate().map_err(|e| e.detail);
@@ -155,6 +161,7 @@ pub fn run() {
             commands::save_report,
             commands::set_add_to_itunes,
             commands::set_profile_folder,
+            commands::set_pick_folder,
             commands::choose_itunes_folder,
             lookup::review,
             lookup::apply_review,

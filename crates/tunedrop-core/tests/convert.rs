@@ -703,3 +703,36 @@ async fn dsd_ultrasonic_noise_is_filtered() {
     assert!(signal > -12.0, "the 1 kHz tone survives: {signal}");
     assert!(ultrasonic < signal - 60.0, "ultrasonic noise removed: {ultrasonic} vs {signal}");
 }
+
+/// Untagged files named "Artist - Title" / "03 - Title": the artist and the
+/// track number must not end up inside the song title.
+#[tokio::test(flavor = "multi_thread")]
+async fn untagged_files_named_artist_title_are_tagged_properly() {
+    let d = tmp();
+    let album = d.path().join("Some Album");
+    std::fs::create_dir(&album).unwrap();
+    for name in ["Miles Davis - So What", "03 - Blue in Green", "04. Miles Davis - All Blues"] {
+        tone(&album.join(format!("{name}.flac")), 44_100, 1.0, 2, &["-c:a", "flac"]);
+    }
+    let out = d.path().join("out");
+    let results = convert(std::slice::from_ref(&album), &target("mp3-best"), &out, OnConflict::Skip).await;
+    let mut got = Vec::new();
+    for (_, o) in &results {
+        let Outcome::Done { path, .. } = o else { panic!("{o:?}") };
+        let c = Checked::of(path);
+        got.push((
+            c.tag("title").unwrap_or_default(),
+            c.tag("artist").unwrap_or_default(),
+            c.tag("track").unwrap_or_default(),
+        ));
+    }
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("All Blues".to_string(), "Miles Davis".to_string(), "4".to_string()),
+            ("Blue in Green".to_string(), String::new(), "3".to_string()),
+            ("So What".to_string(), "Miles Davis".to_string(), String::new()),
+        ]
+    );
+}

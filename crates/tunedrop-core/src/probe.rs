@@ -156,7 +156,7 @@ fn interpret(path: &Path, json: FfJson) -> Result<Probed> {
         path: path.to_path_buf(),
         container: format.format_name.clone().unwrap_or_default(),
         audio: AudioInfo { codec, bit_depth, float, sample_rate, channels, bitrate_kbps, duration_secs: duration },
-        tags: TagSet::from_ffprobe(&[&format.tags, &stream.tags]),
+        tags: with_file_name_hints(TagSet::from_ffprobe(&[&format.tags, &stream.tags]), path),
         cover_stream,
         embedded_cue,
         chapters: json
@@ -171,6 +171,23 @@ fn interpret(path: &Path, json: FfJson) -> Result<Probed> {
             .collect(),
         codec_name,
     })
+}
+
+/// Untagged files are often named "Artist - Title" or "03 - Title": fill a
+/// missing title, artist or track number from the name. Real tags always win.
+fn with_file_name_hints(mut tags: TagSet, path: &Path) -> TagSet {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let hint = crate::musicbrainz::parse_file_name(&stem);
+    if tags.title.is_none() {
+        tags.title = hint.title;
+        if tags.artist.is_none() {
+            tags.artist = hint.artist;
+        }
+        if tags.track.is_none() {
+            tags.track = hint.track;
+        }
+    }
+    tags
 }
 
 /// A 32-bit container may hold 24-bit (or 16-bit) audio. Read the real
@@ -322,6 +339,26 @@ mod tests {
         assert_eq!(wav_valid_bits(&p), Some(24));
         std::fs::write(&p, b"not a wav").unwrap();
         assert_eq!(wav_valid_bits(&p), None);
+    }
+
+    #[test]
+    fn untagged_files_get_title_artist_and_track_from_their_name() {
+        let t = with_file_name_hints(TagSet::default(), Path::new("/x/Miles Davis - So What.flac"));
+        assert_eq!((t.title.as_deref(), t.artist.as_deref()), (Some("So What"), Some("Miles Davis")));
+        let t = with_file_name_hints(TagSet::default(), Path::new("/x/03 - Blue in Green.flac"));
+        assert_eq!((t.title.as_deref(), t.artist, t.track), (Some("Blue in Green"), None, Some(3)));
+        let t = with_file_name_hints(TagSet::default(), Path::new("/x/04. Miles Davis - All Blues.mp3"));
+        assert_eq!(
+            (t.title.as_deref(), t.artist.as_deref(), t.track),
+            (Some("All Blues"), Some("Miles Davis"), Some(4))
+        );
+        // Real tags always win; the name isn't used at all then.
+        let tagged = TagSet { title: Some("Tagged".into()), ..Default::default() };
+        let t = with_file_name_hints(tagged, Path::new("/x/Someone - Else.flac"));
+        assert_eq!((t.title.as_deref(), t.artist), (Some("Tagged"), None));
+        // A title with a dash inside, but no artist in front, stays whole.
+        let t = with_file_name_hints(TagSet::default(), Path::new("/x/Intro.flac"));
+        assert_eq!(t.title.as_deref(), Some("Intro"));
     }
 
     #[test]

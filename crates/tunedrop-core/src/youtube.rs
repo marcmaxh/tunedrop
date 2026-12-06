@@ -454,6 +454,29 @@ const NOISE: [&str; 17] = [
 
 /// "Artist - Song (Official Video) [HD]" → (Some("Artist"), "Song").
 pub fn split_title(title: &str) -> (Option<String>, String) {
+    let s = clean_title(title);
+    for sep in SEPARATORS {
+        if let Some((a, t)) = s.split_once(sep)
+            && !a.trim().is_empty()
+            && !t.trim().is_empty()
+        {
+            return (Some(a.trim().to_owned()), t.trim().trim_matches('"').to_owned());
+        }
+    }
+    // Old uploads: `Artist "Song"`.
+    if let Some((a, rest)) = s.split_once('"')
+        && let Some((t, after)) = rest.split_once('"')
+        && !a.trim().is_empty()
+        && !t.trim().is_empty()
+    {
+        let title = format!("{} {}", t.trim(), after.trim());
+        return (Some(a.trim().to_owned()), title.trim().to_owned());
+    }
+    (None, s.trim_matches('"').to_owned())
+}
+
+/// The video title without bracketed or "| …" notes about the video itself.
+fn clean_title(title: &str) -> String {
     let mut out = String::new();
     let mut chars = title.chars().peekable();
     while let Some(c) = chars.next() {
@@ -489,26 +512,50 @@ pub fn split_title(title: &str) -> (Option<String>, String) {
     {
         s = head.trim().to_owned();
     }
-    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    for sep in [" - ", " – ", " — ", " -- "] {
-        if let Some((a, t)) = s.split_once(sep)
-            && !a.trim().is_empty()
-            && !t.trim().is_empty()
-        {
-            return (Some(a.trim().to_owned()), t.trim().trim_matches('"').to_owned());
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+const SEPARATORS: [&str; 5] = [" - ", " – ", " — ", " -- ", " ~ "];
+
+/// The song title from a video title when the artist is already known: only
+/// that artist is removed from the front ("Artist - Song"), so a title like
+/// "Song - Remastered 2011" stays whole.
+fn title_with_known_artist(raw: &str, artist: &str) -> String {
+    let cleaned_whole = clean_title(raw);
+    let lower = cleaned_whole.to_lowercase();
+    let a = artist.to_lowercase();
+    for sep in SEPARATORS {
+        let prefix = format!("{a}{sep}");
+        if lower.starts_with(&prefix) {
+            return cleaned_whole[prefix.len()..].trim().trim_matches('"').to_owned();
         }
     }
-    (None, s.trim_matches('"').to_owned())
+    if let Some(rest) = lower.strip_prefix(&a)
+        && rest.trim_start().starts_with('"')
+    {
+        return cleaned_whole[a.len()..].trim().trim_matches('"').to_owned();
+    }
+    cleaned_whole.trim_matches('"').to_owned()
 }
 
 /// Tags for one download. `album` is set for albums and playlists.
 pub fn tags_from_info(info: &Info, found: &Found, index: Option<u32>, total: Option<u32>) -> TagSet {
-    let (title_artist, title) = split_title(info.title.as_deref().unwrap_or_default());
-    let channel = info.channel.clone().or(info.uploader.clone()).map(|c| clean_channel(&c));
-    let artist = if !info.artists.is_empty() {
+    let raw_title = info.title.as_deref().unwrap_or_default();
+    let raw_channel = info.channel.clone().or(info.uploader.clone());
+    let channel = raw_channel.as_deref().map(clean_channel);
+    // The artist YouTube itself knows: music metadata, or an auto-generated
+    // "Artist - Topic" channel. Only then is the title trusted as just the song.
+    let known = if !info.artists.is_empty() {
         Some(info.artists.join(", "))
     } else {
-        info.artist.clone().or(title_artist).or_else(|| info.creators.first().cloned()).or(channel.clone())
+        info.artist.clone().or_else(|| raw_channel.as_deref().filter(|c| c.ends_with(" - Topic")).map(clean_channel))
+    };
+    let (artist, title) = match &known {
+        Some(a) => (Some(a.clone()), title_with_known_artist(raw_title, a)),
+        None => {
+            let (from_title, title) = split_title(raw_title);
+            (from_title.or_else(|| info.creators.first().cloned()).or(channel.clone()), title)
+        }
     };
     let song = info.track.clone().unwrap_or(title);
     // Release year if YouTube knows it, else a year in the title ("Song (1972)").
@@ -764,6 +811,64 @@ mod tests {
         assert_eq!(offers(&[]), vec![(Choice::Aac, None), (Choice::Best, None)]);
         let only_opus = [AudioStream { format_id: "251".into(), codec: "opus".into(), kbps: Some(150.0) }];
         assert_eq!(offers(&only_opus), vec![(Choice::Best, Some(150.0))]);
+    }
+
+    #[test]
+    fn titles_never_carry_the_artist() {
+        let i = |title: &str, channel: &str, artist: Option<&str>, track: Option<&str>| Info {
+            title: Some(title.into()),
+            channel: Some(channel.into()),
+            artist: artist.map(Into::into),
+            track: track.map(Into::into),
+            ..Default::default()
+        };
+        let cases: Vec<(Info, &str, &str)> = vec![
+            // Uploads by anyone: "Artist - Song".
+            (
+                i("Kalle Ruuskanen - Iltalaulu (1972) [HQ]", "vinylrips", None, None),
+                "Kalle Ruuskanen",
+                "Iltalaulu (1972)",
+            ),
+            (i("Kalle Ruuskanen – Iltalaulu", "vinylrips", None, None), "Kalle Ruuskanen", "Iltalaulu"),
+            (i("Kalle Ruuskanen ~ Iltalaulu", "vinylrips", None, None), "Kalle Ruuskanen", "Iltalaulu"),
+            (i("Kalle Ruuskanen \"Iltalaulu\" 1972", "vinylrips", None, None), "Kalle Ruuskanen", "Iltalaulu 1972"),
+            // YouTube Music auto-uploads: plain song title, "Artist - Topic" channel.
+            (i("Iltalaulu", "Kalle Ruuskanen - Topic", None, None), "Kalle Ruuskanen", "Iltalaulu"),
+            (
+                i("Iltalaulu - Remastered 2011", "Kalle Ruuskanen - Topic", None, None),
+                "Kalle Ruuskanen",
+                "Iltalaulu - Remastered 2011",
+            ),
+            // Music metadata present: the track field wins.
+            (
+                i("Kalle Ruuskanen - Iltalaulu (Official Audio)", "Label", Some("Kalle Ruuskanen"), Some("Iltalaulu")),
+                "Kalle Ruuskanen",
+                "Iltalaulu",
+            ),
+            // Artist known, title still starts with it.
+            (
+                i("Kalle Ruuskanen - Iltalaulu (Official Video)", "Label", Some("Kalle Ruuskanen"), None),
+                "Kalle Ruuskanen",
+                "Iltalaulu",
+            ),
+            (i("KALLE RUUSKANEN - Iltalaulu", "x", Some("Kalle Ruuskanen"), None), "Kalle Ruuskanen", "Iltalaulu"),
+            // Artist known, title is only the song, with a dash inside.
+            (i("Iltalaulu - Live", "Label", Some("Kalle Ruuskanen"), None), "Kalle Ruuskanen", "Iltalaulu - Live"),
+            // Nothing to go on: the channel is the artist, the title stays whole.
+            (i("Iltalaulu", "Kalle Ruuskanen", None, None), "Kalle Ruuskanen", "Iltalaulu"),
+        ];
+        let f = found(Kind::Search);
+        for (info, artist, title) in cases {
+            let t = tags_from_info(&info, &f, None, None);
+            assert_eq!(
+                (t.artist.as_deref(), t.title.as_deref()),
+                (Some(artist), Some(title)),
+                "for {:?} / {:?}",
+                info.title,
+                info.channel
+            );
+            assert!(!t.title.unwrap().to_lowercase().starts_with("kalle"), "artist in title");
+        }
     }
 
     #[test]
