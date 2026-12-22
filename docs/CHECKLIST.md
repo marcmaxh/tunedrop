@@ -91,3 +91,8 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] Titles like "Artist - Song (Official Video) [HD]" end up as artist "Artist", title "Song".
 - [ ] Cancel during a download leaves nothing half-finished in Music › Tunedrop › YouTube.
 - [ ] If YouTube downloads stop working one day, restarting Tunedrop the next day (yt-dlp updates itself daily) usually fixes it.
+- [ ] Search results show pictures; **▶ Listen** plays about half a minute within a few seconds, **Stop** stops it.
+- [ ] A full-album video with chapters says how many songs it will be split into, and arrives in iTunes as separate songs with the right titles.
+- [ ] A song that failed (e.g. pull the network cable half-way) downloads after **Try again**.
+- [ ] Looking up an album or playlist again: songs downloaded before are marked and not ticked.
+- [ ] Converting an album that went to iTunes before asks "You already added …"; **Leave them out** adds nothing twice.

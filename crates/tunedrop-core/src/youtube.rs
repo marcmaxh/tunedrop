@@ -204,6 +204,9 @@ pub struct Found {
     pub entries: Vec<Entry>,
     /// Audio streams of a single video: (format id, codec, kbps).
     pub audio: Vec<AudioStream>,
+    /// A single video that holds a whole album: how many songs its chapters give.
+    #[serde(default)]
+    pub songs: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -248,6 +251,15 @@ struct RawInfo {
     entries: Vec<RawInfo>,
     #[serde(default)]
     formats: Vec<RawFormat>,
+    chapters: Option<Vec<RawChapter>>,
+}
+
+/// A chapter as yt-dlp reports it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RawChapter {
+    #[serde(default)]
+    start_time: f64,
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -318,6 +330,7 @@ pub fn parse_found(json: &str, searched: bool) -> Result<Found> {
             kbps: f.abr,
         })
         .collect();
+    let songs = album_songs(raw.chapters.as_deref().unwrap_or_default(), raw.duration.unwrap_or(0.0), None).len();
     let mut entries = Vec::new();
     if is_list {
         for e in raw.entries {
@@ -331,7 +344,7 @@ pub fn parse_found(json: &str, searched: bool) -> Result<Found> {
         Kind::Search => String::new(),
         _ => title,
     };
-    Ok(Found { kind, title, channel, thumbnail, entries, audio })
+    Ok(Found { kind, title, channel, thumbnail, entries, audio, songs })
 }
 
 /// What a link (or search) holds. A single video is looked at fully, to
@@ -365,6 +378,7 @@ pub async fn inspect(yt: &YtTools, input: &str, cancel: &CancellationToken) -> R
             && let Ok(full) = parse_found(&String::from_utf8_lossy(&out.stdout), false)
         {
             found.audio = full.audio;
+            found.songs = full.songs;
         }
     }
     Ok(found)
@@ -429,10 +443,12 @@ pub struct Info {
     pub channel: Option<String>,
     pub uploader: Option<String>,
     pub playlist_index: Option<u32>,
+    pub duration: Option<f64>,
+    pub chapters: Option<Vec<RawChapter>>,
 }
 
 /// Words in brackets that are about the video, not the song.
-const NOISE: [&str; 17] = [
+const NOISE: [&str; 19] = [
     "official",
     "video",
     "audio",
@@ -448,6 +464,8 @@ const NOISE: [&str; 17] = [
     "m/v",
     "clip",
     "full song",
+    "full album",
+    "full ep",
     "high quality",
     "free download",
 ];
@@ -538,6 +556,56 @@ fn title_with_known_artist(raw: &str, artist: &str) -> String {
     cleaned_whole.trim_matches('"').to_owned()
 }
 
+/// Shorter videos with chapters are a song with sections, not an album.
+const ALBUM_VIDEO_MIN_SECS: f64 = 10.0 * 60.0;
+/// Chapters shorter than this on average are parts of songs, not songs.
+const SONG_MIN_AVERAGE_SECS: f64 = 90.0;
+
+/// The songs in a full-album video, from its chapters: (start, title). Empty
+/// when the chapters don't look like songs.
+pub fn album_songs(chapters: &[RawChapter], duration: f64, artist: Option<&str>) -> Vec<(f64, String)> {
+    let mut list: Vec<&RawChapter> = chapters.iter().collect();
+    // yt-dlp fills a gap before the first chapter with an untitled one.
+    if list.len() > 1
+        && list[0].title.as_deref().is_none_or(|t| t.starts_with("<Untitled"))
+        && list[1].start_time < 30.0
+    {
+        list.remove(0);
+    }
+    if list.len() < 2 || duration < ALBUM_VIDEO_MIN_SECS || duration / (list.len() as f64) < SONG_MIN_AVERAGE_SECS {
+        return vec![];
+    }
+    let raw = |c: &RawChapter| c.title.as_deref().unwrap_or_default().trim().to_owned();
+    // "1. One", "02 - Two": numbers are only removed when they count the songs,
+    // so "99 Luftballons" keeps its name.
+    let unnumbered: Option<Vec<String>> =
+        list.iter().enumerate().map(|(i, c)| without_number(&raw(c), i as u32 + 1)).collect();
+    let titles = unnumbered.unwrap_or_else(|| list.iter().map(|c| raw(c)).collect());
+    list.iter()
+        .zip(titles)
+        .enumerate()
+        .map(|(i, (c, title))| {
+            let title = match artist {
+                Some(a) => title_with_known_artist(&title, a),
+                None => title,
+            };
+            let title =
+                if title.is_empty() || title.starts_with("<Untitled") { format!("Track {}", i + 1) } else { title };
+            (if i == 0 { 0.0 } else { c.start_time }, title)
+        })
+        .collect()
+}
+
+/// "02. Two" → "Two" if the number is `n`.
+fn without_number(title: &str, n: u32) -> Option<String> {
+    let digits = title.chars().take_while(char::is_ascii_digit).count();
+    if title[..digits].parse() != Ok(n) {
+        return None;
+    }
+    let rest = title[digits..].trim_start_matches(|c: char| c.is_whitespace() || ".):-–—".contains(c));
+    (!rest.is_empty() && rest.len() < title.len() - digits).then(|| rest.to_owned())
+}
+
 /// Tags for one download. `album` is set for albums and playlists.
 pub fn tags_from_info(info: &Info, found: &Found, index: Option<u32>, total: Option<u32>) -> TagSet {
     let raw_title = info.title.as_deref().unwrap_or_default();
@@ -588,6 +656,18 @@ pub fn tags_from_info(info: &Info, found: &Found, index: Option<u32>, total: Opt
         }
     }
     t
+}
+
+/// A full-album video is an album of its own, also inside a playlist.
+fn album_video_tags(t: TagSet) -> TagSet {
+    TagSet {
+        album: t.title.clone(),
+        album_artist: t.artist.clone(),
+        title: t.title,
+        artist: t.artist,
+        year: t.year,
+        ..Default::default()
+    }
 }
 
 /// Video thumbnails are 16:9 with the picture in the middle: take the centre square.
@@ -697,7 +777,15 @@ pub async fn download(
     cmd.arg(&fixed);
     ffmpeg::run(cmd, cancel).await?;
 
-    let tags = tags_from_info(&info, found, index, total);
+    let mut tags = tags_from_info(&info, found, index, total);
+    let songs = album_songs(
+        info.chapters.as_deref().unwrap_or_default(),
+        info.duration.or(entry.duration).unwrap_or(0.0),
+        tags.artist.as_deref(),
+    );
+    if !songs.is_empty() {
+        tags = album_video_tags(tags);
+    }
     let cover = thumb.and_then(|t| std::fs::read(t).ok()).and_then(|b| square_cover(&b).ok());
     if codec_is_aac {
         tags::write(&fixed, crate::profile::OutputFormat::Aac, &tags, cover.as_ref())?;
@@ -720,7 +808,83 @@ pub async fn download(
         n += 1;
     }
     crate::staging::move_into_place(&fixed, &final_path).map_err(yt_err)?;
+    if !songs.is_empty() {
+        // A cue sheet next to the file: found now and whenever the file is added again.
+        let name = final_path.file_name().unwrap_or_default().to_string_lossy();
+        if let Err(e) = std::fs::write(final_path.with_extension("cue"), crate::cue::from_chapters(&name, &songs)) {
+            tracing::warn!("cue sheet for {name}: {e}");
+        }
+    }
     Ok((final_path, cover))
+}
+
+// ------------------------------------------------------------ listen ----
+
+const LISTEN_SECS: f64 = 30.0;
+/// Enough of the stream for the clip at up to about 160 kbps.
+const LISTEN_BYTES: usize = 900_000;
+
+#[derive(Deserialize)]
+struct StreamInfo {
+    url: String,
+    #[serde(default)]
+    http_headers: std::collections::BTreeMap<String, String>,
+    duration: Option<f64>,
+}
+
+/// The audio address must be YouTube's own: nothing else is ever fetched.
+fn is_youtube_stream(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.host_str().is_some_and(|h| h.ends_with(".googlevideo.com") || h.ends_with(".youtube.com"))
+    })
+}
+
+/// Half a minute of a song as an MP3, without downloading all of it.
+pub async fn listen(yt: &YtTools, ffmpeg_tools: &Tools, entry: &Entry, cancel: &CancellationToken) -> Result<Vec<u8>> {
+    let mut cmd = yt.command();
+    cmd.args(["-j", "--no-playlist", "-f", Choice::Aac.format()]).arg(&entry.url);
+    let out = ffmpeg::run(cmd, cancel).await.map_err(|e| if e.is_cancelled() { e } else { yt_err(e.detail) })?;
+    let info: StreamInfo = serde_json::from_slice(&out.stdout).map_err(yt_err)?;
+    if !is_youtube_stream(&info.url) {
+        return Err(yt_err("unexpected audio address"));
+    }
+    let start = tokio::select! {
+        r = fetch_start(&info, LISTEN_BYTES) => r?,
+        _ = cancel.cancelled() => return Err(CoreError::cancelled()),
+    };
+    let dir = tempfile::tempdir().map_err(yt_err)?;
+    let file = dir.path().join("start");
+    std::fs::write(&file, start).map_err(yt_err)?;
+    // Skip a slow intro when the song is long enough.
+    let from = if info.duration.or(entry.duration).unwrap_or(0.0) >= 90.0 { 10.0 } else { 0.0 };
+    let clip = crate::split::clip(ffmpeg_tools, &file, from, LISTEN_SECS, cancel).await?;
+    if clip.is_empty() { Err(yt_err("nothing to play")) } else { Ok(clip) }
+}
+
+/// The first `limit` bytes of a stream.
+async fn fetch_start(info: &StreamInfo, limit: usize) -> Result<Vec<u8>> {
+    let _ = rustls_provider();
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(30)).build().map_err(yt_err)?;
+    let mut req = http.get(&info.url);
+    for (k, v) in &info.http_headers {
+        req = req.header(k, v);
+    }
+    let mut resp = req
+        .header("Range", format!("bytes=0-{}", limit - 1))
+        .send()
+        .await
+        .map_err(yt_err)?
+        .error_for_status()
+        .map_err(yt_err)?;
+    let mut data = Vec::new();
+    while data.len() < limit {
+        match resp.chunk().await.map_err(yt_err)? {
+            Some(c) => data.extend_from_slice(&c),
+            None => break,
+        }
+    }
+    Ok(data)
 }
 
 /// The folder for a download: `<root>/<Artist - Title>` for songs and
@@ -891,7 +1055,54 @@ mod tests {
             thumbnail: None,
             entries: vec![],
             audio: vec![],
+            songs: 0,
         }
+    }
+
+    fn chapters(list: &[(f64, &str)]) -> Vec<RawChapter> {
+        list.iter().map(|(s, t)| RawChapter { start_time: *s, title: Some((*t).into()) }).collect()
+    }
+
+    #[test]
+    fn full_album_videos_become_songs() {
+        let c = chapters(&[(0.0, "1. Iltalaulu"), (200.0, "02 - Obscure Band - Satama"), (420.0, "3) 99 yötä")]);
+        let titles = |v: Vec<(f64, String)>| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>();
+        let songs = album_songs(&c, 700.0, Some("Obscure Band"));
+        assert_eq!(songs[1].0, 200.0);
+        assert_eq!(titles(songs), ["Iltalaulu", "Satama", "99 yötä"]);
+        // A number that isn't the track number belongs to the title.
+        let c = chapters(&[(0.0, "99 Luftballons"), (300.0, "1979")]);
+        assert_eq!(titles(album_songs(&c, 700.0, None)), ["99 Luftballons", "1979"]);
+        // The gap before the first chapter isn't a song.
+        let c = chapters(&[(0.0, "<Untitled Chapter 1>"), (4.0, "One"), (400.0, "Two")]);
+        assert_eq!(album_songs(&c, 800.0, None), [(0.0, "One".to_owned()), (400.0, "Two".to_owned())]);
+    }
+
+    #[test]
+    fn chapters_that_are_not_songs_are_ignored() {
+        let c = chapters(&[(0.0, "Intro"), (30.0, "Verse"), (60.0, "Chorus")]);
+        assert!(album_songs(&c, 240.0, None).is_empty(), "sections of one song");
+        let many: Vec<(f64, &str)> = (0..30).map(|i| (i as f64 * 25.0, "Tip")).collect();
+        assert!(album_songs(&chapters(&many), 750.0, None).is_empty(), "too short to be songs");
+        assert!(album_songs(&chapters(&[(0.0, "All")]), 3000.0, None).is_empty());
+    }
+
+    #[test]
+    fn a_video_with_chapters_says_how_many_songs() {
+        let json = r#"{"_type":"video","id":"v","title":"Band - Tapes (Full Album)","duration":1200,
+            "chapters":[{"start_time":0,"end_time":600,"title":"A"},{"start_time":600,"end_time":1200,"title":"B"}]}"#;
+        assert_eq!(parse_found(json, false).unwrap().songs, 2);
+        let none = r#"{"_type":"video","id":"v","title":"Song","duration":1200,"chapters":null}"#;
+        assert_eq!(parse_found(none, false).unwrap().songs, 0);
+        assert_eq!(split_title("Band - Tapes (Full Album)"), (Some("Band".into()), "Tapes".into()));
+    }
+
+    #[test]
+    fn only_youtube_audio_is_fetched_for_listening() {
+        assert!(is_youtube_stream("https://rr3---sn-abc.googlevideo.com/videoplayback?x=1"));
+        assert!(!is_youtube_stream("http://rr3---sn-abc.googlevideo.com/videoplayback"));
+        assert!(!is_youtube_stream("https://googlevideo.com.example.org/x"));
+        assert!(!is_youtube_stream("file:///etc/passwd"));
     }
 
     #[test]

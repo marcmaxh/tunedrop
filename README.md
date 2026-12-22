@@ -24,11 +24,14 @@ learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 - Converts in parallel; cancelling or a crash never leaves half-written files.
 - Gets music from YouTube: paste a link (video, playlist, YouTube Music
   album, channel) or search, pick songs and a quality (AAC as on YouTube,
-  kept unchanged, or the best Opus stream). Downloads are tagged, get a
+  kept unchanged, or the best Opus stream). Listen to half a minute before
+  downloading; full-album videos with chapters are split into songs. Downloads are tagged, get a
   square cover and join the normal convert flow. Uses
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
   [Deno](https://deno.com) (MIT), downloaded on first use and verified by
   SHA-256; yt-dlp updates itself daily. Only download what you're allowed to keep.
+- Remembers what went to iTunes and what was downloaded, and says so before
+  adding it twice.
 - Never modifies source files; never overwrites an existing output without asking.
 
 ## Layout

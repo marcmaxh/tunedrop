@@ -55,6 +55,8 @@ let current = music
 let profiles = builtIns
 let itunesFolder: string | null = null
 let itunesOn = true
+let convertedOnce = false
+let failOnce = true
 
 function info(): AppInfo {
   return { version: '0.1.0', itunes_supported: true, profiles, save_folder: 'C:\\Users\\Dad\\Music\\Tunedrop', itunes_folder: itunesFolder, itunes_picker_start: 'C:\\Users\\Dad\\Music\\iTunes\\iTunes Media', pick_start: 'C:\\Users\\Dad\\Downloads', music: current, ffmpeg_ok: true }
@@ -67,6 +69,7 @@ function preview(): Preview {
     notes: ids.length > 5 ? [{ key: 'note.dsd', params: { khz: '44.1' } }] : [],
     refused: 0,
     conflicts: 0,
+    already_added: itunesOn && convertedOnce ? ids.length : 0,
     destination: itunesOn ? (itunesFolder ? { type: 'itunes', path: itunesFolder } : { type: 'itunes_not_set', fallback: 'C:\\Users\\Dad\\Music\\Tunedrop' }) : { type: 'folder', path: 'C:\\Users\\Dad\\Music\\Tunedrop' },
     itunes_option: { on: itunesOn, possible: true, folder: itunesFolder },
   }
@@ -105,6 +108,7 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
         }
         emit?.({ type: 'finished', id, outcome: { type: 'done', path: '', notes: [] } })
       }
+      convertedOnce = true
       const s: Summary = { done: ids.length, failed: 0, skipped: 0, cancelled: false, folder: 'C:\\Users\\Dad\\Music\\Tunedrop', failures: [], itunes: itunesOn ? { running: false, added: 0, not_added: [], pending: ids.length } : null }
       return s
     }
@@ -118,21 +122,38 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
       await sleep(500)
       return { source: 'silence', reliable: false, duration: 3720, songs: [
         { start: 0, title: null, duration: 0 }, { start: 412.75, title: null, duration: 0 }, { start: 901.25, title: null, duration: 0 } ] }
+    case 'youtube_listen':
+      if (!args.id) return null
+      await sleep(600)
+      return 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA='
     case 'youtube_inspect':
       await sleep(700)
+      if ((args.input as string).includes('watch'))
+        return {
+          kind: 'video', title: 'Kalle Ruuskanen - Lost Tapes (Full Album)', channel: 'vinylrips', select_all: true, downloaded: ['v0'], songs: 9,
+          offers: [{ choice: 'aac', kbps: 129 }, { choice: 'best', kbps: 141 }],
+          entries: [{ id: 'v0', url: '', title: 'Kalle Ruuskanen - Lost Tapes (Full Album)', duration: 2460, channel: 'vinylrips' }],
+        }
       return {
-        kind: 'album', title: 'Lost Tapes 1974', channel: 'Kalle Ruuskanen', select_all: true,
+        kind: 'album', title: 'Lost Tapes 1974', channel: 'Kalle Ruuskanen', select_all: true, downloaded: ['v1'], songs: 0,
         offers: [{ choice: 'aac', kbps: null }, { choice: 'best', kbps: null }],
         entries: ['Iltalaulu', 'Satama', 'Pohjoinen tuuli', 'Kesäyö'].map((title, i) => ({ id: `v${i}`, url: '', title, duration: 180 + i * 37, channel: 'Kalle Ruuskanen' })),
       }
     case 'youtube_download': {
       const ids = args.ids as string[]
+      const failed: [string, { key: string }][] = []
       for (const id of ids) {
+        if (failOnce && id === 'v2') {
+          failOnce = false
+          failed.push([id, { key: 'error.youtube_failed' }])
+          ;(window as any).__mockYt?.({ type: 'failed', id, message: { key: 'error.youtube_failed' } })
+          continue
+        }
         for (let f = 0.2; f <= 1; f += 0.2) { await sleep(80); (window as any).__mockYt?.({ type: 'progress', id, fraction: f }) }
         ;(window as any).__mockYt?.({ type: 'done', id })
       }
       current = sample
-      return { music: current, done: ids.length, failed: [], cancelled: false }
+      return { music: current, done: ids.length - failed.length, failed, cancelled: false }
     }
     case 'review':
       return reviewSample

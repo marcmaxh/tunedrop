@@ -736,3 +736,158 @@ async fn untagged_files_named_artist_title_are_tagged_properly() {
         ]
     );
 }
+
+/// iTunes takes songs out of its folder, so only the history can tell that
+/// they were added before.
+#[tokio::test(flavor = "multi_thread")]
+async fn songs_added_to_itunes_before_are_recognised() {
+    use tunedrop_core::history::History;
+    let d = tmp();
+    let tags = ["-c:a", "flac", "-metadata", "title=One", "-metadata", "artist=A", "-metadata", "album=B"];
+    let src = d.path().join("one.flac");
+    tone(&src, 44_100, 2.0, 2, &tags);
+    let untagged = d.path().join("x1.flac");
+    tone(&untagged, 44_100, 2.0, 2, &["-c:a", "flac"]);
+    let out = d.path().join("auto");
+    std::fs::create_dir(&out).unwrap();
+    let tools = tools();
+    let cancel = CancellationToken::new();
+    let plan = async |inputs: &[PathBuf]| {
+        let report = batch::probe_all(&tools, inputs, 2, &cancel).await;
+        batch::plan(report.probed, &target("mp3-best"), &out, batch::Layout::Flat)
+    };
+    let mut history = History::default();
+    let mut jobs = plan(&[src.clone(), untagged.clone()]).await;
+    history.mark(&mut jobs);
+    assert!(jobs.iter().all(|j| !j.already_added));
+    // The untagged file gets its details on the review screen.
+    for j in jobs.iter_mut() {
+        j.tags.artist = Some("A".into());
+        j.tags.album = Some("B".into());
+        history.add(j);
+    }
+
+    let mut again = plan(&[src.clone(), untagged]).await;
+    history.mark(&mut again);
+    assert!(again.iter().all(|j| j.already_added), "also the file that is still untagged");
+
+    // Another rip of the same song counts; a much longer (live) version doesn't.
+    let (rip, live) = (d.path().join("rip.flac"), d.path().join("rip-live.flac"));
+    tone(&rip, 48_000, 2.5, 2, &tags);
+    tone(&live, 44_100, 9.0, 2, &tags);
+    let mut other = plan(&[rip, live]).await;
+    history.mark(&mut other);
+    let marks: Vec<bool> = other.iter().map(|j| j.already_added).collect();
+    let live_first = other[0].source.path.ends_with("rip-live.flac");
+    assert_eq!(marks, if live_first { [false, true] } else { [true, false] });
+
+    let run = async |jobs: Vec<batch::Job>, on_conflict| {
+        let opts = RunOptions { parallel: 2, on_conflict, staging_parent: d.path().to_path_buf() };
+        batch::run(&tools, jobs, opts, cancel.clone(), Arc::new(|_: Event| {})).await
+    };
+    let skipped = run(again.clone(), OnConflict::Skip).await;
+    assert!(skipped.iter().all(|(_, o)| matches!(o, Outcome::Skipped { .. })), "{skipped:?}");
+    let added = run(again, OnConflict::KeepBoth).await;
+    assert!(added.iter().all(|(_, o)| matches!(o, Outcome::Done { .. })), "{added:?}");
+}
+
+/// An AAC or MP3 album in one file is cut without re-encoding.
+#[tokio::test(flavor = "multi_thread")]
+async fn compressed_albums_are_split_without_converting() {
+    use tunedrop_core::{cue, split};
+    for (ext, codec) in [("m4a", "aac"), ("mp3", "libmp3lame")] {
+        let d = tmp();
+        let src = d.path().join(format!("Tapes.{ext}"));
+        tone(&src, 44_100, 30.0, 2, &["-c:a", codec, "-b:a", "128k", "-metadata", "artist=Band"]);
+        let songs = [(0.0, "One".to_owned()), (10.2, "Two".to_owned()), (20.0, "Three".to_owned())];
+        std::fs::write(d.path().join("Tapes.cue"), cue::from_chapters(&format!("Tapes.{ext}"), &songs)).unwrap();
+        let tools = tools();
+        let cancel = CancellationToken::new();
+        let probed = batch::probe_all(&tools, std::slice::from_ref(&src), 1, &cancel).await.probed.remove(0);
+        let (_, sheet) = cue::find_for(&src).unwrap();
+        let total = (probed.audio.duration_secs * 44_100.0) as u64;
+        let plan = split::from_cue(&sheet, sheet.file_for(&src, None).unwrap(), 44_100, total).unwrap();
+        assert_eq!(plan.source, split::SplitSource::Chapters);
+        let items = (plan.cuts().into_iter().enumerate())
+            .map(|(i, c)| batch::PlanItem { tags: plan.tags(i, &probed.tags), source: probed.clone(), cut: Some(c) })
+            .collect();
+        let out = d.path().join("out");
+        let jobs = batch::plan_items(items, &target("mp3-best"), &out, batch::Layout::Library);
+        let opts = RunOptions { parallel: 3, on_conflict: OnConflict::Skip, staging_parent: out.clone() };
+        let results = batch::run(&tools, jobs, opts, cancel, Arc::new(|_: Event| {})).await;
+        let original = packets(&src);
+        for ((_, o), want) in results.iter().zip([10.2, 9.8, 10.0]) {
+            let Outcome::Done { path, .. } = o else { panic!("{ext}: {o:?}") };
+            assert_eq!(path.extension().unwrap(), ext);
+            let c = Checked::of(path);
+            assert!((c.duration() - want).abs() < 0.1, "{ext}: {} instead of {want}", c.duration());
+            assert_eq!(c.tag("artist").as_deref(), Some("Band"));
+            let part = packets(path);
+            let same = part.iter().filter(|p| original.contains(*p)).count();
+            assert!(same + 2 >= part.len(), "{ext}: {same} of {} packets are the original's", part.len());
+        }
+    }
+}
+
+/// Checksums of the audio packets in a file.
+fn packets(path: &std::path::Path) -> Vec<String> {
+    let t = fixture_tools();
+    let mut cmd = t.ffprobe_cmd().into_std();
+    cmd.args(["-v", "error", "-select_streams", "a:0", "-show_packets", "-show_data_hash", "md5"]);
+    let out = cmd.args(["-show_entries", "packet=data_hash", "-of", "csv=p=0"]).arg(path).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim_end_matches(',').to_owned()).collect()
+}
+
+/// Listening uses only the start of YouTube's (fragmented) audio file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clip_plays_from_the_start_of_a_cut_off_stream() {
+    let d = tmp();
+    let full = d.path().join("full.m4a");
+    let args = ["-c:a", "aac", "-b:a", "128k", "-movflags", "+frag_keyframe+empty_moov+default_base_moof"];
+    tone(&full, 44_100, 120.0, 2, &[&args[..], &["-frag_duration", "5000000", "-f", "mp4"]].concat());
+    let bytes = std::fs::read(&full).unwrap();
+    let start = d.path().join("start");
+    std::fs::write(&start, &bytes[..bytes.len() / 2]).unwrap();
+    let mp3 = tunedrop_core::split::clip(&tools(), &start, 10.0, 30.0, &CancellationToken::new()).await.unwrap();
+    let out = d.path().join("clip.mp3");
+    std::fs::write(&out, mp3).unwrap();
+    assert!((Checked::of(&out).duration() - 30.0).abs() < 0.5);
+}
+
+/// A whole download with a stand-in for yt-dlp: a full-album video arrives
+/// with a cue sheet, so it is split when added now or later.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_full_album_video_downloads_with_its_songs() {
+    use std::os::unix::fs::PermissionsExt;
+    use tunedrop_core::{cue, youtube as yt};
+    let d = tmp();
+    let audio = d.path().join("audio.m4a");
+    tone(&audio, 44_100, 5.0, 2, &["-c:a", "aac"]);
+    let info = r#"{"id":"v1","title":"Obscure Band - Tapes (Full Album) 1974","channel":"vinylrips","duration":1200,
+        "chapters":[{"start_time":0,"title":"1. One"},{"start_time":600,"title":"2. Two"}]}"#;
+    std::fs::write(d.path().join("info"), info).unwrap();
+    let script = d.path().join("yt-dlp");
+    let p = d.path().display();
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\ndir=$(dirname \"$2\")\n\
+             cp '{p}/audio.m4a' \"$dir/v1.m4a\"\ncp '{p}/info' \"$dir/v1.info.json\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let ytools = yt::YtTools { yt_dlp: script, deno: PathBuf::from("deno") };
+    let json = r#"{"_type":"video","id":"v1","title":"Obscure Band - Tapes (Full Album) 1974","duration":1200}"#;
+    let found = yt::parse_found(json, false).unwrap();
+    let dir = d.path().join("out");
+    let choice = yt::Choice::Aac;
+    let req = yt::Request { entry: &found.entries[0], found: &found, choice, index: None, total: None, dir: &dir };
+    let (file, _) = yt::download(&ytools, &tools(), &req, &CancellationToken::new(), |_| {}).await.unwrap();
+    assert_eq!(Checked::of(&file).tag("album").as_deref(), Some("Tapes 1974"));
+    let (_, sheet) = cue::find_for(&file).expect("cue sheet next to the download");
+    let titles: Vec<_> = sheet.files[0].tracks.iter().map(|t| t.title.clone().unwrap()).collect();
+    assert_eq!(titles, ["One", "Two"]);
+    assert_eq!(sheet.files[0].tracks[1].index1, 600 * 75);
+}

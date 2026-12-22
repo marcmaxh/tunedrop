@@ -30,6 +30,7 @@
   let reviewQueue = $state<string[]>([])
   let reviewTotal = $state(0)
   let pendingConvert = $state<OnConflict | null>(null)
+  let asking = $state(false)
   let splitting = $state<number | null>(null)
   let youtube = $state<string | null>(null)
 
@@ -52,6 +53,7 @@
   async function add(paths: string[]) {
     if (!paths.length || stage === 'converting') return
     if (stage === 'done') await startOver()
+    asking = false
     reading = true
     error = null
     try {
@@ -65,6 +67,7 @@
 
   async function startOver() {
     music = await api.clear()
+    asking = false
     stage = 'music'
     summary = null
     preview = null
@@ -161,6 +164,15 @@
 
   async function runConvert(onConflict: OnConflict) {
     if (!selected) return
+    if (!asking) {
+      // Details filled in on the review screen can show that iTunes has these songs.
+      await refreshPreview()
+      if (preview && preview.already_added > 0) {
+        asking = true
+        return
+      }
+    }
+    asking = false
     stage = 'converting'
     fractions = {}
     finished = 0
@@ -336,6 +348,7 @@
         {info}
         {preview}
         bind:selected
+        bind:asking
         disabled={reading}
         onconvert={convert}
         onadvanced={() => (showAdvanced = true)}

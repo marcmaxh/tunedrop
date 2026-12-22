@@ -33,7 +33,24 @@ pub struct Cue {
     pub genre: Option<String>,
     pub disc: Option<u32>,
     pub disc_total: Option<u32>,
+    /// Written by Tunedrop from a YouTube video's chapters.
+    pub from_chapters: bool,
     pub files: Vec<CueFile>,
+}
+
+const CHAPTERS_SOURCE: &str = "YouTube chapters";
+
+/// A cue sheet for `audio_name` with a song at each (start in seconds, title).
+pub fn from_chapters(audio_name: &str, songs: &[(f64, String)]) -> String {
+    let quoted = |s: &str| s.replace('"', "'").split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut out = format!("REM SOURCE \"{CHAPTERS_SOURCE}\"\nFILE \"{}\" WAVE\n", quoted(audio_name));
+    for (i, (start, title)) in songs.iter().enumerate() {
+        let frames = (start.max(0.0) * FRAMES_PER_SEC as f64).round() as u64;
+        let (secs, ff) = (frames / FRAMES_PER_SEC, frames % FRAMES_PER_SEC);
+        out += &format!("  TRACK {:02} AUDIO\n    TITLE \"{}\"\n", i + 1, quoted(title));
+        out += &format!("    INDEX 01 {:02}:{:02}:{ff:02}\n", secs / 60, secs % 60);
+    }
+    out
 }
 
 /// Decodes cue sheet bytes: BOMs first, then UTF-8, then a guess among
@@ -126,6 +143,7 @@ pub fn parse(text: &str) -> Cue {
                     "DATE" => cue.date = Some(value(v)),
                     "GENRE" => cue.genre = Some(value(v)),
                     "DISCNUMBER" => cue.disc = value(v).parse().ok(),
+                    "SOURCE" => cue.from_chapters = value(v) == CHAPTERS_SOURCE,
                     "TOTALDISCS" => cue.disc_total = value(v).parse().ok(),
                     _ => {}
                 }
@@ -207,6 +225,18 @@ FILE "Miles Davis - Kind of Blue.wav" WAVE
     TITLE "Blue in Green"
     INDEX 01 19:08:00
 "#;
+
+    #[test]
+    fn chapters_survive_a_round_trip() {
+        let text = from_chapters("Band - Tapes.m4a", &[(0.0, "One \"live\"".into()), (6125.5, "Kesäyö".into())]);
+        let c = parse(&text);
+        assert!(c.from_chapters);
+        assert_eq!(c.files[0].name, "Band - Tapes.m4a");
+        assert_eq!(c.files[0].tracks[0].title.as_deref(), Some("One 'live'"));
+        assert_eq!(c.files[0].tracks[1].title.as_deref(), Some("Kesäyö"));
+        assert_eq!(c.files[0].tracks[1].index1, 6125 * 75 + 38);
+        assert!(!parse(SHEET).from_chapters);
+    }
 
     #[test]
     fn parses_a_typical_sheet() {

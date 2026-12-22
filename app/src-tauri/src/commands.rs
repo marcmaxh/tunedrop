@@ -206,7 +206,10 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
     let profile = find_profile(&inner, &profile_id)?;
     let dest = destination(&state, &inner, &profile);
     let (items, origin) = crate::splits::plan_items(&inner);
-    let jobs = batch::plan_items(items, &profile.target, &dest.root, dest.layout);
+    let mut jobs = batch::plan_items(items, &profile.target, &dest.root, dest.layout);
+    if dest.itunes {
+        inner.history.mark(&mut jobs);
+    }
     let mut notes: Vec<Message> = Vec::new();
     for j in &jobs {
         for n in &j.decision.notes {
@@ -218,6 +221,10 @@ pub async fn preview(state: State<'_>, profile_id: String) -> CmdResult<PreviewV
     Ok(PreviewView {
         refused: jobs.iter().filter(|j| j.decision.action == Action::Refuse).count(),
         conflicts: jobs.iter().filter(|j| j.conflict).count(),
+        already_added: jobs
+            .iter()
+            .filter(|j| j.already_added && !j.conflict && j.decision.action != Action::Refuse)
+            .count(),
         notes,
         itunes_option: platform::itunes_supported().then(|| ItunesOption {
             on: profile.destination == Some(Destination::ITunes),
@@ -262,6 +269,9 @@ pub async fn convert(
         let (items, origin) = crate::splits::plan_items(&inner);
         let mut jobs = batch::plan_items(items, &profile.target, &dest.root, dest.layout);
         crate::lookup::attach_covers(&inner, &mut jobs, &origin);
+        if dest.itunes {
+            inner.history.mark(&mut jobs);
+        }
         (jobs, dest)
     };
     let root = dest.root.clone();
@@ -280,6 +290,7 @@ pub async fn convert(
             let _ = app.emit("convert", e);
         })
     };
+    let planned = jobs.clone();
     let started = std::time::SystemTime::now();
     let opts =
         RunOptions { parallel: batch::default_parallelism(), on_conflict, staging_parent: dest.staging_parent.clone() };
@@ -317,6 +328,7 @@ pub async fn convert(
         if !it.not_added.is_empty() {
             summary.folder = root.join(itunes::NOT_ADDED);
         }
+        remember(&state, &planned, &results, &it.not_added).await;
         summary.itunes = Some(it);
     }
     tracing::info!(
@@ -330,6 +342,26 @@ pub async fn convert(
     inner.running = None;
     inner.last_results = results.into_iter().map(|(id, o)| (names[id].0.clone(), o)).collect();
     Ok(summary)
+}
+
+/// Adds the songs iTunes has (or will take when it opens) to the history.
+async fn remember(state: &State<'_>, jobs: &[batch::Job], results: &[(usize, Outcome)], not_added: &[String]) {
+    let mut inner = state.inner.lock().await;
+    for (id, outcome) in results {
+        if let Outcome::Done { path, .. } = outcome
+            && !path.file_name().is_some_and(|n| not_added.iter().any(|r| *r == n.to_string_lossy()))
+        {
+            inner.history.add(&jobs[*id]);
+        }
+    }
+    save_history(state, &inner);
+}
+
+/// Forgetting a song only means no warning next time, so errors are just logged.
+pub fn save_history(state: &State<'_>, inner: &Inner) {
+    if let Err(e) = inner.history.save(&state.paths.history) {
+        tracing::error!("saving history: {e}");
+    }
 }
 
 /// After delivering songs to iTunes's folder: if iTunes is running, wait

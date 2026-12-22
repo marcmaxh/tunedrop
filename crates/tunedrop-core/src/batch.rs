@@ -33,6 +33,9 @@ pub struct Job {
     pub final_path: PathBuf,
     /// A file already exists at `final_path`.
     pub conflict: bool,
+    /// This song went to iTunes before (see [`crate::history`]).
+    #[serde(default)]
+    pub already_added: bool,
     /// Cover picked on the review screen (raw image bytes); replaces the file's own.
     #[serde(skip)]
     pub cover: Option<std::sync::Arc<Vec<u8>>>,
@@ -199,7 +202,7 @@ pub fn plan_items(items: Vec<PlanItem>, target: &Target, dest_root: &Path, layou
             }
             used.insert(final_path.clone());
             let conflict = final_path.exists();
-            Job { id, source, decision, cut, tags, final_path, conflict, cover: None }
+            Job { id, source, decision, cut, tags, final_path, conflict, already_added: false, cover: None }
         })
         .collect()
 }
@@ -285,6 +288,9 @@ async fn run_job(
         Some(e) => e,
         None => return Ok(Outcome::Skipped { reason: job.decision.summary.clone() }),
     };
+    if job.already_added && on_conflict == OnConflict::Skip {
+        return Ok(Outcome::Skipped { reason: Message::new("result.already_added") });
+    }
     let mut final_path = job.final_path.clone();
     let mut replace = false;
     if final_path.exists() {
@@ -319,11 +325,13 @@ async fn run_job(
                 Codec::Mp3 => job.source.container == "mp3",
                 _ => job.source.container.contains("mp4") && job.source.container.contains("m4a"),
             };
-            if container_ok {
+            if container_ok && job.cut.is_none() {
                 std::fs::copy(&job.source.path, &tmp)
                     .map_err(|e| CoreError::new("error.cannot_write", e.to_string()))?;
             } else {
-                encode::remux(tools, &job.source.path, ext, job.source.audio.sample_rate, &tmp, cancel).await?;
+                let input =
+                    encode::Input { path: &job.source.path, sample_rate: job.source.audio.sample_rate, cut: job.cut };
+                encode::remux(tools, &input, ext, &tmp, cancel).await?;
             }
             on_event(Event::Progress { id: job.id, fraction: 0.9 });
         }
@@ -361,7 +369,7 @@ async fn run_job(
     Ok(Outcome::Done { path: final_path, notes })
 }
 
-fn expected_duration(job: &Job) -> f64 {
+pub(crate) fn expected_duration(job: &Job) -> f64 {
     match job.cut {
         Some(c) => {
             let rate = job.source.audio.sample_rate.max(1) as f64;

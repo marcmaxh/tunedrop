@@ -6,6 +6,7 @@
     info,
     preview,
     selected = $bindable(),
+    asking = $bindable(),
     disabled,
     onconvert,
     onadvanced,
@@ -16,6 +17,8 @@
     info: AppInfo
     preview: Preview | null
     selected: string
+    /** Asking what to do with songs that are already there. */
+    asking: boolean
     disabled: boolean
     onconvert: (c: OnConflict) => void
     onadvanced: () => void
@@ -24,8 +27,6 @@
     /** Pick the iTunes folder; resolves true once one is set. */
     onitunesfolder: () => Promise<boolean>
   } = $props()
-
-  let asking = $state(false)
 
   const current = $derived(info.profiles.find((p) => p.id === selected))
   const others = $derived(info.profiles.filter((p) => p.id !== selected))
@@ -46,7 +47,7 @@
   async function go() {
     // The iTunes folder is asked for once, right when it's first needed.
     if (toItunes && !it?.folder && !(await onitunesfolder())) return
-    if (preview && preview.conflicts > 0) asking = true
+    if (preview && preview.conflicts + preview.already_added > 0) asking = true
     else onconvert('skip')
   }
 </script>
@@ -58,7 +59,18 @@
     </p>
   {/if}
 
-  {#if asking && preview}
+  {#if asking && preview && preview.already_added > 0}
+    {@const count = preview.already_added + preview.conflicts}
+    <div class="ask" role="alertdialog" aria-labelledby="already-title">
+      <p id="already-title" class="big">{count === 1 ? t('ui.already_title_one') : t('ui.already_title', { count })}</p>
+      <div class="row">
+        <button class="primary" onclick={() => onconvert('skip')}>{t('ui.already_skip')}</button>
+        <button class="secondary" onclick={() => onconvert('keep_both')}>{t('ui.already_again')}</button>
+        <div class="spacer"></div>
+        <button class="link" onclick={() => (asking = false)}>{t('ui.back')}</button>
+      </div>
+    </div>
+  {:else if asking && preview && preview.conflicts > 0}
     <div class="ask" role="alertdialog" aria-labelledby="conflict-title">
       <p id="conflict-title" class="big">{t('ui.conflict_title', { count: preview.conflicts })}</p>
       <div class="row">
