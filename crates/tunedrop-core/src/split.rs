@@ -141,7 +141,8 @@ pub fn from_cue(cue: &Cue, file: &CueFile, sample_rate: u32, total_samples: u64)
         disc_total: cue.disc_total,
         ..Default::default()
     };
-    let plan = SplitPlan { source: SplitSource::CueSheet, sample_rate, total_samples, tracks, album };
+    let source = if cue.from_chapters { SplitSource::Chapters } else { SplitSource::CueSheet };
+    let plan = SplitPlan { source, sample_rate, total_samples, tracks, album };
     plan.is_valid().then_some(plan)
 }
 
@@ -253,9 +254,13 @@ pub async fn detect_silences(tools: &Tools, path: &Path, cancel: &CancellationTo
 
 /// A few seconds around `at_secs` as a small MP3, for listening to a split point.
 pub async fn preview(tools: &Tools, path: &Path, at_secs: f64, cancel: &CancellationToken) -> Result<Vec<u8>> {
-    let from = (at_secs - 3.0).max(0.0);
+    clip(tools, path, (at_secs - 3.0).max(0.0), 6.0, cancel).await
+}
+
+/// `secs` seconds from `from` as a small MP3, for playing in the window.
+pub async fn clip(tools: &Tools, path: &Path, from: f64, secs: f64, cancel: &CancellationToken) -> Result<Vec<u8>> {
     let mut cmd = tools.ffmpeg_cmd();
-    cmd.args(["-v", "error", "-ss", &format!("{from:.3}"), "-t", "6", "-i"]).arg(path);
+    cmd.args(["-v", "error", "-ss", &format!("{from:.3}"), "-t", &format!("{secs:.3}"), "-i"]).arg(path);
     cmd.args(["-map", "0:a:0", "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", "-f", "mp3", "-"]);
     Ok(ffmpeg::run(cmd, cancel).await?.stdout)
 }

@@ -143,6 +143,8 @@ pub struct PreviewView {
     pub notes: Vec<Message>,
     pub refused: usize,
     pub conflicts: usize,
+    /// Songs added to iTunes before, not counting those in `conflicts`.
+    pub already_added: usize,
     pub destination: DestinationView,
     /// The "Add to iTunes" switch; absent where iTunes doesn't exist (Linux).
     pub itunes_option: Option<ItunesOption>,

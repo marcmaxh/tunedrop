@@ -21,6 +21,7 @@ use tunedrop_core::settings::Settings;
 
 pub struct Paths {
     pub settings: PathBuf,
+    pub history: PathBuf,
     pub logs: PathBuf,
     pub default_save: PathBuf,
     pub music_dir: PathBuf,
@@ -36,6 +37,8 @@ pub struct Inner {
     /// Files that could not be read: (path, message key, detail).
     pub problems: Vec<(PathBuf, tunedrop_core::message::Message, String)>,
     pub settings: Settings,
+    /// What went to iTunes or came from YouTube before.
+    pub history: tunedrop_core::history::History,
     pub running: Option<CancellationToken>,
     pub covers: std::collections::HashMap<PathBuf, Option<String>>,
     /// Last batch, for the report.
@@ -53,6 +56,8 @@ pub struct Inner {
     /// The last YouTube lookup, and a running YouTube job.
     pub yt_found: Option<tunedrop_core::youtube::Found>,
     pub yt_running: Option<CancellationToken>,
+    /// The song being fetched to listen to.
+    pub yt_listening: Option<CancellationToken>,
     /// Cover thumbnails of MusicBrainz releases (data URLs), per release id.
     pub release_thumbs: std::collections::HashMap<String, Option<String>>,
 }
@@ -123,6 +128,7 @@ pub fn run() {
             }
             let paths = Paths {
                 settings: config.join("settings.json"),
+                history: config.join("history.json"),
                 logs,
                 default_save: platform::default_save_folder(path.audio_dir().ok(), path.home_dir().ok()),
                 music_dir: path.audio_dir().or_else(|_| path.home_dir().map(|h| h.join("Music"))).unwrap_or_default(),
@@ -133,13 +139,14 @@ pub fn run() {
                     .unwrap_or_default(),
             };
             let settings = Settings::load(&paths.settings);
+            let history = tunedrop_core::history::History::load(&paths.history);
             let tools = Tools::locate().map_err(|e| e.detail);
             tracing::info!(version = env!("CARGO_PKG_VERSION"), system = %platform::system_description(), ffmpeg = ?tools, "started");
             app.manage(Arc::new(AppState {
                 paths,
                 tools,
                 mb: tunedrop_core::musicbrainz::Client::new().map_err(|e| e.detail),
-                inner: Mutex::new(Inner { settings, ..Default::default() }),
+                inner: Mutex::new(Inner { settings, history, ..Default::default() }),
             }));
             Ok(())
         })
@@ -174,6 +181,7 @@ pub fn run() {
             youtube::youtube_inspect,
             youtube::youtube_download,
             youtube::youtube_cancel,
+            youtube::youtube_listen,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tunedrop");

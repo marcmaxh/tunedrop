@@ -75,6 +75,8 @@ export type Preview = {
   notes: Message[]
   refused: number
   conflicts: number
+  /** Added to iTunes before (not counting `conflicts`). */
+  already_added: number
   destination: DestinationView
   /** Absent where iTunes doesn't exist (Linux). */
   itunes_option: { on: boolean; possible: boolean; folder: string | null } | null
@@ -152,6 +154,10 @@ export type YtFound = {
   entries: YtEntry[]
   offers: { choice: YtChoice; kbps: number | null }[]
   select_all: boolean
+  /** Ids of videos downloaded before. */
+  downloaded: string[]
+  /** A full-album video: how many songs it will be split into. */
+  songs: number
 }
 export type YtEvent =
   | { type: 'progress'; id: string; fraction: number }
@@ -200,6 +206,8 @@ export const api = {
   youtubeInspect: (input: string) => call<YtFound>('youtube_inspect', { input }),
   youtubeDownload: (ids: string[], choice: YtChoice) => call<YtResult>('youtube_download', { ids, choice }),
   youtubeCancel: () => call<void>('youtube_cancel'),
+  /** A clip as a data URL; null when stopped or replaced by another. No id: stop loading. */
+  youtubeListen: (id: string | null) => call<string | null>('youtube_listen', { id }),
 }
 
 /** YouTube download progress and one-time setup steps. */

@@ -199,22 +199,31 @@ pub async fn encode(
     ffmpeg::run_with_progress(cmd, cancel, on_progress).await.map(|_| ())
 }
 
-/// Rewraps MP3/AAC audio unchanged into the container iTunes expects.
+/// Rewraps MP3/AAC audio unchanged into the container iTunes expects. A cut
+/// is made between audio frames (about 1/40 s), so nothing is re-encoded.
 pub async fn remux(
     tools: &Tools,
-    input: &Path,
+    input: &Input<'_>,
     ext: &str,
-    sample_rate: u32,
     output: &Path,
     cancel: &CancellationToken,
 ) -> Result<()> {
     let mut cmd = tools.ffmpeg_cmd();
-    cmd.args(["-v", "error", "-i"]).arg(input);
-    cmd.args(["-map", "0:a:0", "-map_metadata", "-1", "-c:a", "copy", "-fflags", "+bitexact"]);
+    cmd.args(["-v", "error"]);
+    if let Some(cut) = input.cut {
+        let secs = |samples: u64| format!("{:.6}", samples as f64 / input.sample_rate.max(1) as f64);
+        cmd.args(["-ss", &secs(cut.start_sample)]);
+        if let Some(end) = cut.end_sample {
+            cmd.args(["-t", &secs(end.saturating_sub(cut.start_sample))]);
+        }
+    }
+    cmd.arg("-i").arg(input.path);
+    cmd.args(["-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1"]);
+    cmd.args(["-c:a", "copy", "-fflags", "+bitexact"]);
     if ext == "mp3" {
         cmd.args(["-id3v2_version", "0", "-f", "mp3"]);
     } else {
-        cmd.args(["-movie_timescale", &sample_rate.to_string(), "-movflags", "+faststart", "-f", "ipod"]);
+        cmd.args(["-movie_timescale", &input.sample_rate.to_string(), "-movflags", "+faststart", "-f", "ipod"]);
     }
     cmd.arg(output);
     ffmpeg::run(cmd, cancel).await.map(|_| ())
