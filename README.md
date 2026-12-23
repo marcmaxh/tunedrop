@@ -4,7 +4,7 @@ A simple music converter for Windows: drop albums in, click once, and find
 correctly tagged songs in iTunes. Built for one person who should never have to
 learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
 
-> Status: all six milestones done, plus YouTube downloads (0.7). Possible
+> Status: all six milestones done, plus YouTube downloads (0.7) and a warning for songs already added (0.8). Possible
 > later: AcoustID fingerprinting, Linux packages.
 
 ## What it does
