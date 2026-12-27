@@ -7,6 +7,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use tunedrop_core::batch::PlanItem;
+use tunedrop_core::discs::{self, DiscFile};
 use tunedrop_core::message::Message;
 use tunedrop_core::musicbrainz::AlbumQuery;
 use tunedrop_core::probe::Probed;
@@ -70,12 +71,31 @@ pub fn is_single_file_album(inner: &Inner, i: usize) -> bool {
     inner.splits.contains_key(&inner.tracks[i].path) || maybe_album(inner, i)
 }
 
+/// Gives albums with one file per CD their CD numbers.
+fn number_discs(inner: &Inner, tracks: &mut [Probed]) {
+    let (which, files): (Vec<usize>, Vec<DiscFile>) = tracks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let s = inner.splits.get(&t.path).filter(|s| s.enabled)?;
+            Some((i, DiscFile { path: &t.path, tags: &t.tags, plan: &s.plan }))
+        })
+        .unzip();
+    let numbers = discs::number(&files);
+    for (i, (disc, total)) in which.into_iter().zip(numbers) {
+        tracks[i].tags.disc = disc;
+        tracks[i].tags.disc_total = total;
+    }
+}
+
 /// The songs to convert: split files become several parts. Returns the items
 /// and, for each, the index of the file it comes from.
 pub fn plan_items(inner: &Inner) -> (Vec<PlanItem>, Vec<usize>) {
     let mut items = Vec::new();
     let mut origin = Vec::new();
-    for (i, t) in inner.effective_tracks().into_iter().enumerate() {
+    let mut tracks = inner.effective_tracks();
+    number_discs(inner, &mut tracks);
+    for (i, t) in tracks.into_iter().enumerate() {
         match inner.splits.get(&t.path).filter(|s| s.enabled) {
             Some(s) => {
                 for (n, cut) in s.plan.cuts().into_iter().enumerate() {
@@ -283,4 +303,54 @@ pub async fn split_preview(state: State<'_>, track_id: usize, at: f64) -> Result
     let tools = state.tools.clone().map_err(|_| Message::new("error.ffmpeg_missing"))?;
     let mp3 = split::preview(&tools, &path, at, &CancellationToken::new()).await.map_err(|e| e.message)?;
     Ok(format!("data:audio/mpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(mp3)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tunedrop_core::audio::{AudioInfo, Codec};
+
+    fn whole_cd(path: &str, cue: &str) -> Probed {
+        Probed {
+            path: path.into(),
+            container: "flac".into(),
+            audio: AudioInfo {
+                codec: Codec::Flac,
+                bit_depth: Some(16),
+                float: false,
+                sample_rate: 44_100,
+                channels: 2,
+                bitrate_kbps: None,
+                duration_secs: 600.0,
+            },
+            tags: TagSet::default(),
+            cover_stream: None,
+            embedded_cue: Some(cue.into()),
+            chapters: vec![],
+            codec_name: "flac".into(),
+        }
+    }
+
+    #[test]
+    fn two_cds_of_one_album_do_not_overlap() {
+        let sheet = |second: &str| {
+            format!(
+                "PERFORMER \"Band\"\nTITLE \"Live\"\nFILE \"x.wav\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n\
+                 TRACK 02 AUDIO\nINDEX 01 {second}\n"
+            )
+        };
+        let mut inner = Inner {
+            tracks: vec![
+                whole_cd("/m/Live CD1.flac", &sheet("04:00:00")),
+                whole_cd("/m/Live CD2.flac", &sheet("05:00:00")),
+            ],
+            ..Default::default()
+        };
+        detect_new(&mut inner);
+        let numbers = |inner: &Inner| -> Vec<_> {
+            plan_items(inner).0.iter().map(|i| (i.tags.disc, i.tags.disc_total, i.tags.track)).collect()
+        };
+        let song = |disc, track| (Some(disc), Some(2), Some(track));
+        assert_eq!(numbers(&inner), [song(1, 1), song(1, 2), song(2, 1), song(2, 2)]);
+    }
 }
