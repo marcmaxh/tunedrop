@@ -21,13 +21,21 @@ gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD < ~/.tauri/tunedrop.key.passwor
 
 ## Each release
 
-1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`), e.g. `0.2.0`.
-2. `cargo check` (updates `Cargo.lock`), commit.
-3. `git tag v0.2.0 && git push origin main v0.2.0`
+1. In a pull request, bump the version in the root `Cargo.toml`
+   (`[workspace.package]`), `app/package.json` and `app/package-lock.json`, then
+   run `cargo check` (updates `Cargo.lock`).
+2. Merge it into `main`. **Merging a new version publishes it.** Merging
+   anything else publishes nothing.
 
-The **Release** workflow tests the core on Windows, builds the installer with
-the small FFmpeg (built by the FFmpeg workflow and tested in the same run), and publishes `Tunedrop_<version>_x64-setup.exe` plus
-`latest.json`. The tag must match the version, or the workflow stops.
+GitHub does the rest; no tag needs to be pushed from a computer. Once the CI
+tests pass on Linux and Windows, the **Release** workflow checks whether the
+version already has a release. If not, it tests the core again, builds the
+installer with the small FFmpeg from the same run, and publishes
+`Tunedrop_<version>_x64-setup.exe` plus `latest.json`, creating the `v<version>`
+tag.
+
+If publishing fails, open the CI run on GitHub and choose **Re-run failed
+jobs**. Pushing a tag by hand does not start a release.
 
 ## Notes
 
