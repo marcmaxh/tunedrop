@@ -1,11 +1,16 @@
 name: Release
 
-# Push a tag like v0.2.0 (matching the workspace version in Cargo.toml) to
-# build the Windows installer and publish it. Installed copies update
-# themselves from the latest release.
+# Called by CI after the tests pass on main. If the workspace version in
+# Cargo.toml has no release yet, builds the Windows installer and publishes it,
+# which also creates the tag. Installed copies update themselves from the latest
+# release. Uses the ffmpeg-windows artifact that CI built in the same run.
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: true
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -15,20 +20,35 @@ permissions:
   contents: write
 
 jobs:
-  ffmpeg:
-    uses: ./.github/workflows/ffmpeg.yml
-
-  windows:
-    needs: ffmpeg
-    runs-on: windows-latest
+  version:
+    name: new version?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
-      - name: Tag matches version
+      # Any API error stops the job, so a published version is never rebuilt.
+      - id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          [ "v$VERSION" = "${GITHUB_REF_NAME}" ] || { echo "::error::Tag ${GITHUB_REF_NAME} but Cargo.toml says $VERSION"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected version '$VERSION' in Cargo.toml"; exit 1; }
+          RELEASED=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qxF "v$VERSION" <<< "$RELEASED"; then PUBLISH=false; else PUBLISH=true; fi
+          echo "v$VERSION: publish=$PUBLISH"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
+    if: needs.version.outputs.publish == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -67,8 +87,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: app
-          tagName: ${{ github.ref_name }}
-          releaseName: Tunedrop ${{ github.ref_name }}
+          tagName: ${{ needs.version.outputs.tag }}
+          releaseName: Tunedrop ${{ needs.version.outputs.tag }}
           releaseBody: |
             Download **Tunedrop_*_x64-setup.exe** below and run it. Installed copies update themselves.
           releaseDraft: false
