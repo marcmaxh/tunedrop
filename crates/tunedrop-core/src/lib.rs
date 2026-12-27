@@ -5,6 +5,7 @@ pub mod albums;
 pub mod audio;
 pub mod batch;
 pub mod cue;
+pub mod discs;
 pub mod encode;
 pub mod error;
 pub mod ffmpeg;
