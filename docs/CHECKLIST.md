@@ -17,6 +17,7 @@ milestone (and after FFmpeg or Tauri upgrades).
 - [ ] Drag an album folder from Explorer onto the window: it highlights, then shows the album with cover.
 - [ ] Drag a few loose files; drag a folder of folders.
 - [ ] "Choose songs…" and "Choose a folder…" work.
+- [ ] Typing an artist in the search bar lists the matching folders in Downloads within a second or two; tick some, **Add these N** adds them all.
 - [ ] An album with accents or odd characters in names (é, ø, :, ?) shows correctly.
 - [ ] A non-music file mixed in shows up under "could not be read", the rest still works.
 

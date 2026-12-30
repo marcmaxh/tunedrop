@@ -225,3 +225,17 @@ fieldset.dest legend { padding: 0 0.3rem; }
 .yt .listen { flex: none; min-width: 6.5rem; }
 .yt .with-picture { display: flex; gap: 1rem; align-items: center; }
 .yt .with-picture .thumb { width: 200px; }
+
+/* Search in Downloads */
+.ways { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6rem; }
+.search { width: 100%; max-width: 640px; min-height: 0; display: flex; flex-direction: column; gap: 0.5rem; text-align: left; }
+.drop > .search { margin-bottom: auto; }
+.search > label { font-weight: 600; }
+.search .primary { align-self: center; flex: none; }
+.hits { list-style: none; margin: 0; padding: 0 0.25rem 0 0; min-height: 0; overflow-y: auto; border-top: 1px solid var(--line); }
+.hits li { border-bottom: 1px solid var(--line); }
+.hits li label.check { display: flex; gap: 0.75rem; padding: 0.55rem 0.25rem; }
+.hits .title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.hits .title .sub { display: block; }
+.hits li > .muted, .hits li.muted { padding: 0.55rem 0.25rem; }
+.hits input[type='checkbox'], .hits label .muted { flex: none; }

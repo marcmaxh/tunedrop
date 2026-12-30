@@ -9,6 +9,7 @@ pub mod discs;
 pub mod encode;
 pub mod error;
 pub mod ffmpeg;
+pub mod finder;
 pub mod gapless;
 pub mod history;
 pub mod itunes;
