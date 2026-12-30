@@ -291,7 +291,7 @@
   {:else if stage === 'done' && summary}
     <Result {summary} onmore={startOver} onopen={() => api.openFolder(summary!.folder).catch(fail)} />
   {:else if !hasMusic}
-    <DropZone {reading} {hover} onpick={async (folder) => add(await pickFiles(folder, info?.pick_start))} onyoutube={(text) => (youtube = text)} />
+    <DropZone {reading} {hover} searchFolder={info?.pick_start ?? ''} onadd={add} onerror={fail} onpick={async (folder) => add(await pickFiles(folder, info?.pick_start))} onyoutube={(text) => (youtube = text)} />
   {:else}
     <section class="music">
       <header class="row">

@@ -58,6 +58,8 @@ pub struct Inner {
     pub yt_running: Option<CancellationToken>,
     /// The song being fetched to listen to.
     pub yt_listening: Option<CancellationToken>,
+    /// The running search in the Downloads folder.
+    pub searching: Option<CancellationToken>,
     /// Cover thumbnails of MusicBrainz releases (data URLs), per release id.
     pub release_thumbs: std::collections::HashMap<String, Option<String>>,
 }
@@ -153,6 +155,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::add_paths,
+            commands::search_downloads,
             commands::remove_album,
             commands::clear,
             commands::album_cover,

@@ -51,6 +51,16 @@ const sample: Music = {
   ],
 }
 
+const downloads = [
+  { name: 'Neil Diamond - 1972 - Hot August Night [FLAC]', songs: 22, inside: '' },
+  { name: 'Neil Diamond - Moods (1972)', songs: 12, inside: '' },
+  { name: 'Neil Diamond - Tap Root Manuscript', songs: 11, inside: 'Van Marc' },
+  { name: 'neil_diamond-beautiful_noise-1976', songs: 11, inside: '' },
+  { name: 'The Very Best of Neil Diamond (Remastered)', songs: 23, inside: '' },
+  { name: 'Miles Davis - Kind of Blue', songs: 5, inside: '' },
+].map((h) => ({ ...h, folder: true, path: `/downloads/${h.name}` }))
+  .concat({ name: 'Neil Diamond - Sweet Caroline.mp3', songs: 1, inside: '', folder: false, path: '/downloads/Neil Diamond - Sweet Caroline.mp3' })
+
 let current = music
 let profiles = builtIns
 let itunesFolder: string | null = null
@@ -85,6 +95,12 @@ export async function mock(cmd: string, args: Record<string, unknown>): Promise<
       await sleep(600)
       current = sample
       return current
+    case 'search_downloads': {
+      await sleep(150)
+      const words = (args.query as string).toLowerCase().split(/\s+/)
+      const hits = downloads.filter((h) => words.every((w) => `${h.inside} ${h.name}`.toLowerCase().includes(w)))
+      return { hits, more: 0 }
+    }
     case 'clear':
       current = music
       return current

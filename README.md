@@ -30,6 +30,8 @@ learn anything new. The main path is **FLAC → MP3 320 → iTunes → iPhone**.
   [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
   [Deno](https://deno.com) (MIT), downloaded on first use and verified by
   SHA-256; yt-dlp updates itself daily. Only download what you're allowed to keep.
+- Finds albums by name in the Downloads folder: type an artist, tick the
+  folders, add them. No file dialog needed.
 - Remembers what went to iTunes and what was downloaded, and says so before
   adding it twice.
 - Never modifies source files; never overwrites an existing output without asking.

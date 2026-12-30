@@ -15,7 +15,7 @@ use tunedrop_core::message::Message;
 use tunedrop_core::profile::{Destination, Profile};
 use tunedrop_core::quality::Action;
 use tunedrop_core::settings::{ProfileError, ResolvedDestination};
-use tunedrop_core::{itunes, report, tags};
+use tunedrop_core::{finder, itunes, report, tags};
 
 use crate::view::{
     self, ConvertSummary, DestinationView, FailureView, ItunesOption, ItunesResult, PreviewView, ProfileView,
@@ -50,13 +50,17 @@ pub struct AppInfo {
     itunes_supported: bool,
     profiles: Vec<ProfileView>,
     save_folder: PathBuf,
-    /// Where the song/folder pickers always open.
+    /// Where the song/folder pickers always open, and what the search looks through.
     pick_start: PathBuf,
     itunes_folder: Option<PathBuf>,
     /// Where the iTunes folder picker opens.
     itunes_picker_start: PathBuf,
     music: view::MusicView,
     ffmpeg_ok: bool,
+}
+
+fn pick_start(state: &State<'_>, inner: &Inner) -> PathBuf {
+    inner.settings.pick_folder.clone().filter(|p| p.is_dir()).unwrap_or_else(|| state.paths.downloads.clone())
 }
 
 fn app_info_from(state: &State<'_>, inner: &Inner) -> AppInfo {
@@ -71,12 +75,7 @@ fn app_info_from(state: &State<'_>, inner: &Inner) -> AppInfo {
             .map(|p| ProfileView { is_default: p.id == default, profile: p })
             .collect(),
         save_folder: inner.settings.save_folder.clone().unwrap_or_else(|| state.paths.default_save.clone()),
-        pick_start: inner
-            .settings
-            .pick_folder
-            .clone()
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(|| state.paths.downloads.clone()),
+        pick_start: pick_start(state, inner),
         itunes_folder: inner.settings.itunes_folder.clone(),
         itunes_picker_start: itunes::picker_start(&state.paths.music_dir),
         music: view::music(inner),
@@ -112,6 +111,26 @@ pub async fn add_paths(app: AppHandle, state: State<'_>, paths: Vec<PathBuf>) ->
     crate::splits::detect_new(&mut inner);
     crate::lookup::start_lookups(&app, tauri::State::inner(&state).clone(), &mut inner);
     Ok(view::music(&inner))
+}
+
+/// Albums and songs by name in the folder the pickers open in. A new search
+/// replaces one that is still running, which then returns nothing.
+#[tauri::command]
+pub async fn search_downloads(state: State<'_>, query: String) -> CmdResult<Option<finder::Found>> {
+    let cancel = CancellationToken::new();
+    let root = {
+        let mut inner = state.inner.lock().await;
+        if let Some(old) = inner.searching.replace(cancel.clone()) {
+            old.cancel();
+        }
+        pick_start(&state, &inner)
+    };
+    tauri::async_runtime::spawn_blocking(move || finder::find(&root, &query, || cancel.is_cancelled())).await.map_err(
+        |e| {
+            tracing::error!("searching downloads: {e}");
+            Message::new("error.search_failed")
+        },
+    )
 }
 
 #[tauri::command]

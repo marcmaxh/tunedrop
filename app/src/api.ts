@@ -165,6 +165,9 @@ export type YtEvent =
   | { type: 'failed'; id: string; message: Message }
 export type YtResult = { music: Music; done: number; failed: [string, Message][]; cancelled: boolean }
 
+export type DownloadHit = { path: string; name: string; folder: boolean; songs: number; inside: string }
+export type DownloadsFound = { hits: DownloadHit[]; more: number }
+
 export const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -176,6 +179,8 @@ async function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise
 export const api = {
   appInfo: () => call<AppInfo>('app_info'),
   addPaths: (paths: string[]) => call<Music>('add_paths', { paths }),
+  /** Null when a newer search replaced this one. */
+  searchDownloads: (query: string) => call<DownloadsFound | null>('search_downloads', { query }),
   removeAlbum: (trackIds: number[]) => call<Music>('remove_album', { trackIds }),
   clear: () => call<Music>('clear'),
   albumCover: (trackId: number) => call<string | null>('album_cover', { trackId }),
